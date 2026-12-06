@@ -1,6 +1,6 @@
 # J1 — étapes manuelles pour Clément
 
-Ces étapes ne peuvent être faites que par une personne de l'association. Cet agent ne crée pas de compte Atlassian, ne provisionne pas de site, et ne lance pas `forge register`, `forge deploy` ou `forge install`.
+Ces étapes ne peuvent être faites que par une personne de l'association. Cet agent ne crée pas de compte Atlassian, ne se connecte pas à Forge, ne provisionne pas de site, et ne lance pas `forge register`, `forge deploy` ou `forge install`.
 
 Le dépôt GitHub reste privé jusqu'au moment choisi juste avant la date limite. Ne pas changer sa visibilité. Le partage externe ci-dessous est le partage de l'app Forge dans la console développeur Atlassian. Ce n'est pas la visibilité GitHub.
 
@@ -11,44 +11,42 @@ Aucun jeton, mot de passe ou fichier `.forge/` ne doit être commité. Le fichie
 1. Créer, toi-même, le compte développeur Atlassian au nom de l'association sur https://id.atlassian.com.
 2. Noter l'adresse utilisée hors du dépôt (gestionnaire de mots de passe de l'association).
 
-## 2. Deux sites Jira Cloud
+## 2. Site de développement (démo Forge, 90 jours)
 
-1. Provisionner un site de développement.
-2. Provisionner un second site, vide, réservé à la recette (QA).
-3. Noter les deux URL (`https://<site>.atlassian.net`) hors du dépôt. La clé de projet n'est pas un secret ; un jeton d'API en est un.
+Atlassian fournit un site de démo gratuit (Jira, Confluence, JSM et Rovo, éditions Enterprise), actif 90 jours, un seul par développeur. Il remplace le site de dev manuel. Source : https://developer.atlassian.com/platform/forge/provision-a-demo-development-site/
 
-## 3. Forge CLI et enregistrement
+Le site de démo a Rovo, ce que le jury doit aussi avoir. Un second site vide pour la recette reste optionnel : sans lui, tester l'installation par lien depuis un autre compte.
+
+## 3. Forge CLI, connexion et enregistrement
 
 Depuis la racine du dépôt, avec Node.js 22 :
 
 ```bash
 npm install
-npm install -g @forge/cli
-forge login
+npm install -g @forge/cli@latest
+forge login          # e-mail du compte + jeton d'API avec portées, app « Forge »
+forge site provision
 forge register
 ```
 
+Jeton : https://id.atlassian.com/manage-profile/security/api-tokens → « Create API token with scopes » → app Forge. Sans invite : `cat token.txt | forge login --email <e-mail> --read-token` (le jeton ne passe pas en argument). Source : https://developer.atlassian.com/platform/forge/getting-started/ et https://developer.atlassian.com/platform/forge/cli-reference/login/
+
 `forge register` remplace l'identifiant fictif dans `manifest.yml`. Vérifier le diff avant de le commiter : il ne doit contenir que le nouvel `app.id`, jamais un jeton.
 
-Périmètres déclarés : `read:jira-work`, `write:jira-work`, `storage:app`. Si `forge lint` rejette `storage:app` parce que le stockage clé-valeur courant ne l'exige pas, retirer cette ligne, relancer le lint, et le noter dans le commit.
+Périmètres déclarés : `read:jira-work`, `write:jira-work`, `storage:app`. `storage:app` est exigé par `@forge/kvs` (https://developer.atlassian.com/platform/forge/storage-reference/kvs/) : ne pas le retirer.
+
+`manifest.yml` contient `app.rovo` (obligatoire pour `rovo:mcp` à partir du 5 janvier 2027). Au 6 déc. 2026, la dernière CLI publiée (`@forge/cli` 16.0.0, `@forge/manifest` 13.9.1) ne connaît pas encore ce champ dans son schéma local : si `forge lint` ou `forge deploy` répond `app should NOT have additional property 'rovo'`, ce n'est pas une erreur du manifest. Dans ce cas, `forge deploy --no-verify` saute les contrôles locaux (https://developer.atlassian.com/platform/forge/cli-reference/deploy/), ou on retire provisoirement le bloc `app.rovo` puis on le remet avant le 5 janvier.
 
 ## 4. Déploiement et installation
 
-Le jour le jour, un environnement `development` sur le site de dev suffit. Le jalon demande aussi un déploiement de production :
-
 ```bash
+forge lint
 forge deploy -e production
+forge install --demo-site          # site de démo, produit Jira
+# ou : forge install --site <site>.atlassian.net --product Jira -e production
 ```
 
-Confirmer les options exactes avec `forge deploy --help` si la CLI a changé.
-
-Installer l'app sur les deux sites, produit Jira :
-
-```bash
-forge install
-```
-
-Répéter l'installation pour le site de dev et pour le site QA vide. Confirmer les drapeaux (`--site`, `--product`, `--environment`) avec `forge install --help`.
+Source : https://developer.atlassian.com/platform/forge/cli-reference/install/. Confirmer les drapeaux avec `forge install --help` si la CLI a changé. Après un changement de portée, `forge install --upgrade`.
 
 ## 5. Partage externe
 
@@ -70,7 +68,7 @@ Remplacer `LAND` par la clé réelle. Confirmer les drapeaux avec `forge invoke 
 
 1. Ouvrir chacune des deux demandes créées. Le panneau **Landfall Desk** doit afficher Ajaccio en `READY` (0,8 km, 102 jours) et Marigot en `BLOCKED` (12,9 km, 102 jours, conflit de ZEE), avec l'horloge `2026-12-06`.
 2. Sur la demande Marigot, le bouton de sous-tâche crée une sous-tâche au nom de l'utilisateur courant. Un second clic ne doit pas en créer une autre (clé KVS `bm.landfall.subtask.<id>.<caseId>`).
-3. Dans Rovo, demander à l'agent Landfall Desk d'évaluer Ajaccio, puis Marigot. L'action `assess-landfall` est en lecture seule : elle ne crée pas d'incident.
+3. Dans Rovo, demander à l'agent Landfall Desk d'évaluer Ajaccio, puis Marigot. L'action `assess-landfall` est en lecture seule : elle ne crée pas d'incident. Dans Rovo Studio, vérifier que l'outil « Landfall Desk MCP » (`rovo:mcp`) apparaît et peut être ajouté à un agent personnalisé.
 
 ## 8. À ne pas faire
 

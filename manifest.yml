@@ -6,12 +6,15 @@ modules:
         function: resolver
       render: native
       title: Landfall Desk
+      # `icon` is required for jira:issuePanel:
+      # https://developer.atlassian.com/platform/forge/manifest-reference/modules/jira-issue-panel/
+      icon: resource:assets;icons/landfall-desk.svg
   # Rovo action module. The manifest key is `action`
   # (https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-action/).
   action:
     - key: assess-landfall
       name: Assess landfall
-      function: assess-landfall
+      function: assess-landfall-fn
       actionVerb: GET
       description: >
         Read-only. Returns the deterministic READY, NEEDS_REVIEW, or BLOCKED verdict
@@ -22,10 +25,20 @@ modules:
           type: string
           required: true
           description: "Embedded case id: ajaccio or marigot."
+  # Rovo MCP module (Preview): exposes the read-only action below as a tool for custom agents in
+  # Rovo Studio. At most one rovo:mcp module per app. `name` is limited to 30 characters.
+  # https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-mcp/
+  rovo:mcp:
+    - key: landfall-desk-mcp
+      name: Landfall Desk MCP
+      tools:
+        - assess-landfall
+  # https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-agent/
   rovo:agent:
     - key: landfall-desk-agent
       name: Landfall Desk
       description: Assesses a port call from embedded maritime evidence.
+      icon: resource:assets;icons/landfall-desk.svg
       prompt: |
         You are Landfall Desk for the Berry-Mappemonde expedition.
         Assess a port call only by calling the assess-landfall action.
@@ -36,12 +49,16 @@ modules:
       conversationStarters:
         - Assess the Ajaccio landfall
         - Assess the Marigot landfall
+      followUpPrompt: >
+        Suggest at most two short follow-ups drawn only from the verdict just given: the other
+        embedded case (ajaccio or marigot), or an explanation of one reason code. Never suggest
+        creating or editing Jira issues.
       actions:
         - assess-landfall
   function:
     - key: resolver
       handler: resolvers/index.handler
-    - key: assess-landfall
+    - key: assess-landfall-fn
       handler: rovo.handler
     - key: seed-demo-issues
       handler: seed.run
@@ -49,14 +66,29 @@ modules:
 resources:
   - key: main
     path: src/frontend/index.tsx
+  # Static icons. `icon` takes a path relative to a declared resource: resource:<key>;<path>.
+  - key: assets
+    path: static/assets
 
 permissions:
   scopes:
     - read:jira-work
     - write:jira-work
+    # Required by @forge/kvs. https://developer.atlassian.com/platform/forge/storage-reference/kvs/
     - storage:app
 
 app:
+  # Required for apps that define a rovo:mcp module from 5 January 2027.
+  # https://developer.atlassian.com/platform/forge/manifest-reference/#rovo-metadata
+  # tag <= 8 characters, description <= 100 characters, all keywords combined <= 50 characters.
+  rovo:
+    tag: landfall
+    description: Read-only landfall verdict (READY, NEEDS_REVIEW, BLOCKED) from embedded evidence
+    keywords:
+      - landfall
+      - port-call
+      - maritime
+      - verdict
   runtime:
     name: nodejs22.x
   # Placeholder. `forge register` replaces this id. Do not treat it as a registered app.
