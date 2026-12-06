@@ -70,10 +70,12 @@ Remplacer `LAND` par la clé réelle. Confirmer les drapeaux avec `forge invoke 
 2. Sur une demande neuve sans preuves, le panneau dit ce qui manque (pas de verdict). Cliquer **Prefill: Marigot**, **Save evidence and assess** : `BLOCKED`. Modifier la position de l'enregistrement et sa zone, enregistrer : le verdict change. Vérifier dans la demande, onglet des propriétés (ou `GET /rest/api/3/issue/<clé>/properties/bm.landfall.evidence`), que la propriété est écrite.
 3. Sur une demande `BLOCKED` ou `NEEDS_REVIEW`, le bouton de sous-tâche crée une sous-tâche au nom de l'utilisateur courant. Un second clic ne doit pas en créer une autre (clé KVS `bm.landfall.subtask.<id>.<verdict>`). Aucun bouton sur `READY`.
 4. Dans Rovo, ouvrir une demande et demander à l'agent Landfall Desk « Is the landfall on this issue ready for validation? », puis nommer une autre demande par sa clé. L'action `assess-landfall` est en lecture seule : elle ne crée pas d'incident. Dans Rovo Studio, vérifier que l'outil « Landfall Desk MCP » (`rovo:mcp`) apparaît et peut être ajouté à un agent personnalisé.
+5. Teamwork Graph (optionnel, n'influe pas sur le verdict) : l'installation des portées `read:graph:issue:jira` et `read:graph:issue-comment:jira` exige un **administrateur d'organisation**, pas seulement un admin de site (https://developer.atlassian.com/platform/teamwork-graph/limitations-and-considerations/). Sur une demande avec des commentaires de moins de 30 jours, le panneau doit les afficher. Si le graphe est indisponible ou si les portées sont refusées, le verdict du panneau doit rester identique et un message l'expliquer.
 
 ## 8. À ne pas faire
 
 - Ne pas commiter de secret, de `.env`, ou de contenu de `.forge/`.
 - Ne pas changer la visibilité du dépôt GitHub.
 - Ne pas ajouter d'appel vers une API maritime externe : les verdicts viennent des preuves portées par la demande Jira.
-- Ne pas ajouter de portée sans raison : `read:jira-work`, `write:jira-work` et `storage:app` suffisent (voir le README, « Scopes »).
+- Ne pas ajouter de portée sans raison. Les portées actuelles sont `read:jira-work`, `write:jira-work`, `storage:app`, plus les deux portées en lecture seule du graphe `read:graph:issue:jira` et `read:graph:issue-comment:jira` (voir le README, « Scopes »).
+

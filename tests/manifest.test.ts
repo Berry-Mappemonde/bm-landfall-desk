@@ -73,8 +73,14 @@ describe("manifest.yml", () => {
     expect(agent.actions).toEqual(manifest.modules["rovo:mcp"][0].tools);
   });
 
-  it("requests no scope beyond Jira work and app storage", () => {
-    expect([...manifest.permissions.scopes].sort()).toEqual(["read:jira-work", "storage:app", "write:jira-work"]);
+  it("requests only Jira work, app storage, and the two Teamwork Graph read scopes the curated query needs", () => {
+    expect([...manifest.permissions.scopes].sort()).toEqual([
+      "read:graph:issue-comment:jira",
+      "read:graph:issue:jira",
+      "read:jira-work",
+      "storage:app",
+      "write:jira-work",
+    ]);
   });
 });
 

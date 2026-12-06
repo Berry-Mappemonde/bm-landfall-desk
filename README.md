@@ -79,14 +79,31 @@ The "Create the recommended subtask" button writes to Jira as the current user. 
 | `read:jira-work` | `GET` issue, `GET` issue property, `GET` create metadata, and the `POST /search/jql` read of the optional seed. Also all of the agent and MCP tool. |
 | `write:jira-work` | `PUT` the evidence issue property (panel form), `POST` the follow-up subtask, and `POST` the two optional demo issues. |
 | `storage:app` | `@forge/kvs`: one idempotency record per issue and verdict, so a double click does not create two subtasks. Required by [Forge KVS](https://developer.atlassian.com/platform/forge/storage-reference/kvs/). |
+| `read:graph:issue:jira` | Start object of the optional curated query `jiraWorkItemComments` (the current work item). [Teamwork Graph scopes](https://developer.atlassian.com/platform/teamwork-graph/scopes/). |
+| `read:graph:issue-comment:jira` | Return type of that query (`JiraWorkItemComment`). Author and lastEditor are not requested, so `read:graph:user:atlassian` is not needed. |
 
-Reading real issue fields needs nothing beyond `read:jira-work`. Writing the evidence property reuses `write:jira-work`, already needed for the subtask, so this version adds no scope (the classic scope of each REST operation is in the [Jira Cloud platform REST API](https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/)). There is no external fetch, no Teamwork Graph, no Forge LLM, no licence in the manifest and no Marketplace listing.
+The landfall verdict itself still needs only `read:jira-work`. The two `read:graph:*` scopes are only for the optional Teamwork Graph comments. There is no external fetch, no Forge LLM, no licence in the manifest and no Marketplace listing.
+
+
+### Optional Teamwork Graph context (does not change the verdict)
+
+The panel and the Rovo / MCP tool also **consume** the Teamwork Graph API, which is the eligibility path for the Codegeist bonus [Best apps with Teamwork Graph integration](https://codegeist2026.devpost.com/rules) ("connects data into the graph and/or consumes data from the Teamwork Graph API"). This is the simplest free integration: one official [curated query](https://developer.atlassian.com/platform/teamwork-graph/curated-queries/), `jiraWorkItemComments`, as the current user. There is no connector, no persisted-query registration, and no raw Cypher (unavailable to new apps).
+
+- Call: `api.asUser().requestTeamworkGraph(query, variables)` from the Forge backend ([Call the Teamwork Graph API](https://developer.atlassian.com/platform/teamwork-graph/call-the-teamwork-graph-api/)). Forge apps cannot call the graph as the app.
+- Argument: the work-item ARI `ari:cloud:jira:{cloudId}:issue/{issueId}` ([Understanding ARIs](https://developer.atlassian.com/platform/teamwork-graph/understanding-aris/), [Direct object querying](https://developer.atlassian.com/platform/teamwork-graph/direct-object-querying/)).
+- Window: last 30 days (`since` defaults to `P30D`), at most 25 comments (the curated-query cap).
+- If the call fails, the site has no graph, a scope is declined, or the result is empty, the landfall verdict is unchanged. The panel says so. Missing scopes fail closed with empty results and no error ([What happens when a scope is missing](https://developer.atlassian.com/platform/teamwork-graph/scopes/#what-happens-when-a-scope-is-missing)).
+
+Preview status: the Teamwork Graph API is in Forge Preview ([changelog, 15 Oct 2026](https://developer.atlassian.com/platform/teamwork-graph/changelog/)). Preview features may still change, with a 1-month deprecation notice.
+
+**Install caveat:** installing an app that requests Teamwork Graph scopes requires **organization administrator** permissions, not only site-admin ([Limitations and considerations](https://developer.atlassian.com/platform/teamwork-graph/limitations-and-considerations/)). The official demo-site page lists Jira, Confluence, Jira Service Management and Rovo, but does not mention Teamwork Graph ([Provision a demo development site](https://developer.atlassian.com/platform/forge/provision-a-demo-development-site/)). If a site cannot grant the graph scopes, the rest of the app must still install and work.
 
 ### Why this meets the prize criteria
 
 - **Technological Implementation**: the panel, the agent and the MCP tool read the live Jira issue through the official REST API as the invoking user, parse it (issue property, labelled fields, Atlassian Document Format description), and run one deterministic evaluator. There is no hard-coded demo path: Ajaccio and Marigot are prefilled examples of the same inputs.
 - **Best Agents**: a `rovo:agent` whose single `action` reads the user's current issue (or a named one), explains each reason, says what is missing, and refuses to guess on incomplete evidence. The action ignores any date from the model, because the clock is server-side ([Rovo agent](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-agent/), [Rovo action](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-action/)).
 - **Best app with Atlassian MCP**: one `rovo:mcp` module exposes that same read-only `GET` action as a tool, with an `issueKey` input and the `context.jira.issueKey` fallback, as in [Read Jira issues with a Rovo MCP tool](https://developer.atlassian.com/platform/forge/read-jira-issues-with-a-rovo-mcp-tool/) ([Rovo MCP](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-mcp/)). Known Preview caveat from that page: for an external MCP client, `asUser()` can fail unless the user has a Connected apps consent entry. The tool then returns a clear error. It does not fall back to `asApp()`, which would read issues the user cannot see.
+- **Best apps with Teamwork Graph integration**: the panel and the tool consume the official Teamwork Graph API (`jiraWorkItemComments` curated query, as the user). The verdict does not depend on the graph, so a missing or failed graph cannot break the rest of the demo.
 - **Specialized Industries**: a readiness check before a decision (missing or stale evidence, gap, zone) on maritime port-call requests.
 
 ### Docs followed
@@ -101,6 +118,11 @@ Reading real issue fields needs nothing beyond `read:jira-work`. Writing the evi
 - [Forge resolver](https://developer.atlassian.com/platform/forge/runtime-reference/forge-resolver/): the panel backend reads the issue from the request `context.extension.issue`, not from the browser payload.
 - [Jira issue panel module](https://developer.atlassian.com/platform/forge/manifest-reference/modules/jira-issue-panel/): UI Kit (`render: native`) with the required `icon`.
 - [UI Kit `Form`](https://developer.atlassian.com/platform/forge/ui-kit/components/form/) with `useForm`, [`Textfield`](https://developer.atlassian.com/platform/forge/ui-kit/components/textfield/) and [`useProductContext`](https://developer.atlassian.com/platform/forge/ui-kit/hooks/use-product-context/): the evidence form on the issue. (`view.getContext` is documented for Custom UI, so the UI Kit panel uses `useProductContext`.)
+- [Call the Teamwork Graph API](https://developer.atlassian.com/platform/teamwork-graph/call-the-teamwork-graph-api/): `api.asUser().requestTeamworkGraph`, Preview, as the current user only.
+- [Curated queries](https://developer.atlassian.com/platform/teamwork-graph/curated-queries/): `jiraWorkItemComments` (no registration, no raw Cypher).
+- [Teamwork Graph scopes](https://developer.atlassian.com/platform/teamwork-graph/scopes/): one read scope per object type; missing scopes return empty results, not errors.
+- [Understanding ARIs](https://developer.atlassian.com/platform/teamwork-graph/understanding-aris/) and [Direct object querying](https://developer.atlassian.com/platform/teamwork-graph/direct-object-querying/): work-item ARI `ari:cloud:jira:{siteId}:issue/{issueId}`.
+- [Limitations and considerations](https://developer.atlassian.com/platform/teamwork-graph/limitations-and-considerations/): org-admin install, Jira/Confluence only, Runs on Atlassian recommended (this app has no egress).
 - [Jira REST API: Get issue and issue properties](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-properties/): reading the fields and the stored evidence property.
 - [Key-Value Store](https://developer.atlassian.com/platform/forge/storage-reference/kvs/): `@forge/kvs` with the `storage:app` scope, for idempotent subtask keys.
 - [Permissions](https://developer.atlassian.com/platform/forge/manifest-reference/permissions/): minimum scopes.
@@ -146,12 +168,13 @@ Forge resolves function handlers relative to `src/`.
 | `src/domain/cases.ts` | Loads the bundle clock and the two examples, and their form prefill |
 | `src/jira.ts` | Jira REST client (`asUser`, and `asApp` for the seed only), reduced to one interface |
 | `src/issue-assessment.ts` | Reads the current issue and assesses it; saves the evidence property |
-| `src/panel.ts` | What the panel loads and saves |
+| `src/graph.ts` | Optional Teamwork Graph curated query (`jiraWorkItemComments`); never throws into the verdict path |
+| `src/panel.ts` | What the panel loads and saves, including optional graph context |
 | `src/resolvers/index.ts` | Panel resolver: `loadPanel`, `saveEvidence`, `createSubtask`. The issue comes from the request context |
 | `src/seed.ts` | Optional, idempotent creation of the two example issues, as the app |
 | `src/actions.ts` | Idempotent subtask creation, as the current user. Key `bm.landfall.subtask.<issueId>.<verdict>` in Forge KVS |
 | `src/rovo.ts` | Read-only `assess-landfall` for the agent and the MCP tool. Ignores any clock supplied by the model |
-| `src/frontend/index.tsx` | UI Kit panel: verdict, reasons, evidence form, example buttons |
+| `src/frontend/index.tsx` | UI Kit panel: verdict, reasons, optional graph comments, evidence form, example buttons |
 | `tests/` | PICO vectors; evidence parsing; arbitrary-input assessment; panel, Rovo action, subtask and seed against a fake Jira; manifest |
 | `docs/J1_CHECKLIST.md` | Manual Atlassian steps for the association |
 
@@ -159,7 +182,7 @@ Forge resolves function handlers relative to `src/`.
 
 ## What this milestone does not do
 
-The panel, the seed function, and the Rovo action have not been executed against a Jira Cloud site: their Jira calls are tested against a fake client that follows the documented REST shapes, and the UI Kit panel is type-checked, not rendered. There is no developer account and no site in this repository, no `forge login`, and no deploy. The checklist for creating the account, a demo site (`forge site provision`), `forge register`, `forge deploy -e production`, `forge install`, and external sharing is [docs/J1_CHECKLIST.md](docs/J1_CHECKLIST.md).
+The panel, the seed function, the Rovo action and the Teamwork Graph call have not been executed against a Jira Cloud site: their Jira and Graph calls are tested against fake clients that follow the documented shapes, and the UI Kit panel is type-checked, not rendered. There is no developer account and no site in this repository, no `forge login`, and no deploy. A first real run must check that the curated query is accepted on the demo site, that an org admin can grant the two graph scopes, and that a declined or missing graph still leaves the verdict path unchanged. The checklist for creating the account, a demo site (`forge site provision`), `forge register`, `forge deploy -e production`, `forge install`, and external sharing is [docs/J1_CHECKLIST.md](docs/J1_CHECKLIST.md).
 
 ## Licence
 

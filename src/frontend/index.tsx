@@ -150,6 +150,8 @@ const App = () => {
         />
       ) : null}
 
+      {panel ? <GraphContextCard graph={panel.graph} /> : null}
+
       {panel && result?.status !== "ERROR" ? (
         <Stack space="space.100">
           <Heading size="small">Landfall evidence</Heading>
@@ -263,6 +265,53 @@ const AssessmentCard = (props: {
           {props.pendingSubtask ? "Creating…" : "Create the recommended subtask"}
         </Button>
       ) : null}
+    </Stack>
+  );
+};
+
+const GraphContextCard = (props: { graph: PanelState["graph"] }) => {
+  const { graph } = props;
+  if (graph.status === "UNAVAILABLE") {
+    return (
+      <SectionMessage appearance="information" title="Teamwork Graph">
+        <Text>
+          Related comments from the Teamwork Graph API are unavailable: {graph.reason} The landfall
+          verdict above does not depend on this.
+        </Text>
+      </SectionMessage>
+    );
+  }
+  if (graph.comments.length === 0) {
+    return (
+      <SectionMessage appearance="information" title="Teamwork Graph">
+        <Text>
+          No comments were returned for this work item (none in the last 30 days, or a graph scope
+          was not granted). The landfall verdict does not depend on this.
+        </Text>
+      </SectionMessage>
+    );
+  }
+  return (
+    <Stack space="space.100">
+      <Heading size="small">Related comments (Teamwork Graph, last 30 days)</Heading>
+      <Text>
+        Optional context from the Teamwork Graph API, as you. It does not change the landfall verdict.
+        {graph.truncated ? " More comments exist than the 25 shown." : ""}
+      </Text>
+      {graph.comments
+        .filter((comment) => comment.deleted !== true)
+        .map((comment) =>
+          comment.webUrl ? (
+            <Link key={comment.id} href={comment.webUrl}>
+              {comment.content || comment.createdAt || comment.id}
+            </Link>
+          ) : (
+            <Text key={comment.id}>
+              {comment.createdAt ? `${comment.createdAt}: ` : ""}
+              {comment.content}
+            </Text>
+          ),
+        )}
     </Stack>
   );
 };

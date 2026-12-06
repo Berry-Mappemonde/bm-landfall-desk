@@ -89,6 +89,12 @@ permissions:
     - write:jira-work
     # Required by @forge/kvs. https://developer.atlassian.com/platform/forge/storage-reference/kvs/
     - storage:app
+    # Teamwork Graph, Preview, read-only. Used only for the optional curated query
+    # `jiraWorkItemComments` on the current work item. The landfall verdict does not use the graph.
+    # https://developer.atlassian.com/platform/teamwork-graph/scopes/
+    # https://developer.atlassian.com/platform/teamwork-graph/curated-queries/
+    - read:graph:issue:jira
+    - read:graph:issue-comment:jira
 
 app:
   # Required for apps that define a rovo:mcp module from 5 January 2027.
