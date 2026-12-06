@@ -56,7 +56,7 @@ Dans la console développeur Atlassian : Distribution → Sharing. Activer le pa
 
 1. Créer un projet Jira sur chaque site. Choisir une clé qui matche `[A-Z][A-Z0-9]{1,9}`, par exemple `LAND`.
 2. Le projet doit avoir un type d'incident standard (Task de préférence) et un type sous-tâche.
-3. Amorcer les deux demandes, une fois l'app installée. L'amorçage est idempotent : un second appel retrouve les demandes existantes et n'en crée pas de nouvelles.
+3. Optionnel : amorcer les deux demandes d'exemple, une fois l'app installée. Elles portent les preuves d'Ajaccio et de Marigot (lignes `Libellé : valeur` dans la description et propriété de demande `bm.landfall.evidence`). L'app évalue n'importe quelle demande qui porte des preuves : l'amorçage n'est qu'un jeu de données de démonstration. Il est idempotent : un second appel retrouve les demandes existantes et n'en crée pas de nouvelles.
 
 ```bash
 forge invoke --environment production --functionKey seed-demo-issues --payload '{"projectKey":"LAND"}'
@@ -66,12 +66,14 @@ Remplacer `LAND` par la clé réelle. Confirmer les drapeaux avec `forge invoke 
 
 ## 7. Contrôle
 
-1. Ouvrir chacune des deux demandes créées. Le panneau **Landfall Desk** doit afficher Ajaccio en `READY` (0,8 km, 102 jours) et Marigot en `BLOCKED` (12,9 km, 102 jours, conflit de ZEE), avec l'horloge `2026-12-06`.
-2. Sur la demande Marigot, le bouton de sous-tâche crée une sous-tâche au nom de l'utilisateur courant. Un second clic ne doit pas en créer une autre (clé KVS `bm.landfall.subtask.<id>.<caseId>`).
-3. Dans Rovo, demander à l'agent Landfall Desk d'évaluer Ajaccio, puis Marigot. L'action `assess-landfall` est en lecture seule : elle ne crée pas d'incident. Dans Rovo Studio, vérifier que l'outil « Landfall Desk MCP » (`rovo:mcp`) apparaît et peut être ajouté à un agent personnalisé.
+1. Ouvrir `BM-LANDFALL-AJACCIO` : le panneau **Landfall Desk** doit afficher `READY` (0,8 km, âge = jours depuis le 26 août 2026 ; l'horloge est le jour UTC courant). Ouvrir `BM-LANDFALL-MARIGOT` : `BLOCKED` (12,9 km, conflit de ZEE : zone du point d'escale 8495 contre zone de l'enregistrement 8412).
+2. Sur une demande neuve sans preuves, le panneau dit ce qui manque (pas de verdict). Cliquer **Prefill: Marigot**, **Save evidence and assess** : `BLOCKED`. Modifier la position de l'enregistrement et sa zone, enregistrer : le verdict change. Vérifier dans la demande, onglet des propriétés (ou `GET /rest/api/3/issue/<clé>/properties/bm.landfall.evidence`), que la propriété est écrite.
+3. Sur une demande `BLOCKED` ou `NEEDS_REVIEW`, le bouton de sous-tâche crée une sous-tâche au nom de l'utilisateur courant. Un second clic ne doit pas en créer une autre (clé KVS `bm.landfall.subtask.<id>.<verdict>`). Aucun bouton sur `READY`.
+4. Dans Rovo, ouvrir une demande et demander à l'agent Landfall Desk « Is the landfall on this issue ready for validation? », puis nommer une autre demande par sa clé. L'action `assess-landfall` est en lecture seule : elle ne crée pas d'incident. Dans Rovo Studio, vérifier que l'outil « Landfall Desk MCP » (`rovo:mcp`) apparaît et peut être ajouté à un agent personnalisé.
 
 ## 8. À ne pas faire
 
 - Ne pas commiter de secret, de `.env`, ou de contenu de `.forge/`.
 - Ne pas changer la visibilité du dépôt GitHub.
-- Ne pas ajouter d'appel vers une API maritime externe : les verdicts de démo viennent du fichier embarqué.
+- Ne pas ajouter d'appel vers une API maritime externe : les verdicts viennent des preuves portées par la demande Jira.
+- Ne pas ajouter de portée sans raison : `read:jira-work`, `write:jira-work` et `storage:app` suffisent (voir le README, « Scopes »).

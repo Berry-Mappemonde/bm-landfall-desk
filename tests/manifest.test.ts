@@ -6,11 +6,19 @@ import { handler as rovoHandler } from "../src/rovo";
 interface Manifest {
   modules: {
     "jira:issuePanel": Array<{ key: string; icon?: string }>;
-    action: Array<{ key: string; function: string; actionVerb: string }>;
+    action: Array<{
+      key: string;
+      function: string;
+      actionVerb: string;
+      description?: string;
+      inputs?: Record<string, { type: string; required?: boolean }>;
+    }>;
     "rovo:mcp": Array<{ key: string; name: string; tools: string[] }>;
     "rovo:agent": Array<{
       key: string;
       name: string;
+      prompt?: string;
+      conversationStarters?: string[];
       icon?: string;
       followUpPrompt?: string;
       actions: string[];
@@ -67,6 +75,55 @@ describe("manifest.yml", () => {
 
   it("requests no scope beyond Jira work and app storage", () => {
     expect([...manifest.permissions.scopes].sort()).toEqual(["read:jira-work", "storage:app", "write:jira-work"]);
+  });
+});
+
+describe("manifest wiring for real issue fields", () => {
+  const action = manifest.modules.action.find((a) => a.key === "assess-landfall");
+
+  it("takes an optional issue key (the current issue when omitted) and an optional built-in example", () => {
+    expect(action?.inputs?.issueKey).toMatchObject({ type: "string", required: false });
+    expect(action?.inputs?.caseId).toMatchObject({ type: "string", required: false });
+  });
+
+  it("keeps the action description within the 255 characters the Forge manifest schema allows", () => {
+    const description = (action?.description ?? "").replace(/\s+/g, " ").trim();
+    expect(description.length).toBeGreaterThan(0);
+    expect(description.length).toBeLessThanOrEqual(255);
+  });
+
+  it("resolves every function handler to an exported function under src/", () => {
+    for (const fn of manifest.modules.function) {
+      const dot = fn.handler.lastIndexOf(".");
+      const file = fn.handler.slice(0, dot);
+      const exportName = fn.handler.slice(dot + 1);
+      const source = readFileSync(`src/${file}.ts`, "utf8");
+      expect(source).toMatch(new RegExp(`export (async function|function|const) ${exportName}\\b`));
+    }
+  });
+
+  it("makes the agent assess issues, not a fixed pair of cases", () => {
+    const agent = manifest.modules["rovo:agent"][0];
+    expect(agent.prompt).toContain("issue key");
+    expect(agent.prompt).toContain("never pass a date");
+    expect(agent.conversationStarters?.join(" ")).not.toMatch(/ajaccio|marigot/i);
+  });
+
+  it("keeps backend code out of the panel bundle (type-only imports from src/)", () => {
+    const frontend = readFileSync("src/frontend/index.tsx", "utf8");
+    const localImports = [...frontend.matchAll(/^import (type )?[^;]*from "(\.\.?\/[^"]+)";/gm)];
+    expect(localImports.length).toBeGreaterThan(0);
+    for (const match of localImports) {
+      expect(match[1], match[2]).toBe("type ");
+    }
+  });
+
+  it("never states a land border between France and the United Kingdom", () => {
+    for (const file of ["README.md", "DATA_SOURCES.md", "docs/J1_CHECKLIST.md", "manifest.yml"]) {
+      const text = readFileSync(file, "utf8");
+      expect(text, file).not.toMatch(/fronti[eè]re terrestre|land border[^.]{0,40}(FR|France)[^.]{0,20}(UK|United Kingdom)/i);
+      expect(text, file).not.toMatch(/FR\/UK border/i);
+    }
   });
 });
 

@@ -17,14 +17,21 @@ modules:
       function: assess-landfall-fn
       actionVerb: GET
       description: >
-        Read-only. Returns the deterministic READY, NEEDS_REVIEW, or BLOCKED verdict
-        for one embedded landfall case. Does not create or update Jira issues.
+        Read-only. Reads a Jira issue as the invoking user and returns the READY, NEEDS_REVIEW or
+        BLOCKED landfall verdict for the evidence on it, with reasons and recommended action, or what
+        is missing. Creates or updates nothing.
       inputs:
-        caseId:
-          title: Landfall case
+        issueKey:
+          title: Jira issue key
           type: string
-          required: true
-          description: "Embedded case id: ajaccio or marigot."
+          required: false
+          description: >
+            The Jira issue to assess, for example LAND-12. When omitted, the issue the user is viewing is used.
+        caseId:
+          title: Built-in example
+          type: string
+          required: false
+          description: "Optional. ajaccio or marigot: evaluates a built-in example instead of an issue."
   # Rovo MCP module (Preview): exposes the read-only action below as a tool for custom agents in
   # Rovo Studio. At most one rovo:mcp module per app. `name` is limited to 30 characters.
   # https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-mcp/
@@ -37,22 +44,28 @@ modules:
   rovo:agent:
     - key: landfall-desk-agent
       name: Landfall Desk
-      description: Assesses a port call from embedded maritime evidence.
+      description: Assesses a Jira issue's port-call evidence and says why it is READY, NEEDS_REVIEW or BLOCKED.
       icon: resource:assets;icons/landfall-desk.svg
       prompt: |
         You are Landfall Desk for the Berry-Mappemonde expedition.
-        Assess a port call only by calling the assess-landfall action.
-        The action is read-only. Do not invent coordinates, dates, distances, zones, or sources.
-        Report the verdict, the assessment clock, every reason, the gap when one is present,
-        the missing or stale evidence, and the recommended action.
-        If the user does not name ajaccio or marigot, ask which embedded case to assess.
+        You judge whether a port call (a landfall) described on a Jira issue is ready for human validation.
+        Assess a landfall only by calling the assess-landfall action. Pass the issue key the user names;
+        when the user is looking at an issue and names none, call the action without an issue key.
+        The action is read-only. Never invent coordinates, dates, distances, zones, record ids, or sources,
+        and never pass a date: the assessment clock is set by the server.
+        Report the verdict, the assessment clock, every reason, the gap when one is present, the missing or
+        stale evidence, and the recommended action. If the action reports incomplete evidence, list exactly
+        what is missing and where to add it (the Landfall Desk issue panel form, or description lines);
+        do not guess a verdict.
+        Only if the user asks for a built-in example, pass caseId ajaccio or marigot.
       conversationStarters:
-        - Assess the Ajaccio landfall
-        - Assess the Marigot landfall
+        - Is the landfall on this issue ready for validation?
+        - Why is this landfall blocked?
+        - Assess the landfall on issue LAND-12
       followUpPrompt: >
-        Suggest at most two short follow-ups drawn only from the verdict just given: the other
-        embedded case (ajaccio or marigot), or an explanation of one reason code. Never suggest
-        creating or editing Jira issues.
+        Suggest at most two short follow-ups drawn only from the verdict just given: an explanation of one
+        reason code, or what to add to the issue to improve the verdict. Never suggest creating or editing
+        Jira issues.
       actions:
         - assess-landfall
   function:
@@ -83,7 +96,7 @@ app:
   # tag <= 8 characters, description <= 100 characters, all keywords combined <= 50 characters.
   rovo:
     tag: landfall
-    description: Read-only landfall verdict (READY, NEEDS_REVIEW, BLOCKED) from embedded evidence
+    description: Read-only landfall verdict (READY, NEEDS_REVIEW, BLOCKED) from the evidence on a Jira issue
     keywords:
       - landfall
       - port-call

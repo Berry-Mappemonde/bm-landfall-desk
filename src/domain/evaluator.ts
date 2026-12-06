@@ -1,10 +1,12 @@
 import catalogue from "../data/landfall_cases.json";
+import { evidenceFromCase } from "./evidence";
 import type {
   Assessment,
   AssessmentSource,
   Evaluation,
   EvaluatorInput,
   LandfallCase,
+  LandfallEvidence,
   Reason,
   ReasonCode,
   Verdict,
@@ -149,69 +151,94 @@ export function evaluateHarbor(input: EvaluatorInput): Evaluation {
   };
 }
 
-/** Evaluates one embedded escale. Hidden records and the uncertainty profile are ignored. */
+/** Evaluates one built-in escale. Hidden records and the uncertainty profile are ignored. */
 export function evaluateLandfall(landfall: LandfallCase, now: Date): Assessment {
+  return {
+    ...assessEvidence(evidenceFromCase(landfall), now, { id: landfall.id, name: landfall.name }),
+    sources: caseSources(landfall),
+  };
+}
+
+/**
+ * Evaluates any landfall evidence: the fields of a Jira issue, the panel form, or a built-in example.
+ * `now` supplies the assessment clock (UTC calendar day). The rules are the PICO harbour rules.
+ */
+export function assessEvidence(
+  evidence: LandfallEvidence,
+  now: Date,
+  subject: { id: string; name?: string },
+): Assessment {
   const assessmentClock = formatIsoDay(now);
   const evaluation = evaluateHarbor({
     reference_date: assessmentClock,
     thresholds: { ...DEFAULT_THRESHOLDS },
-    route_stop: landfall.route_stop,
-    stop_zone_mrgid: landfall.stop_zone.mrgid,
-    primary_record: {
-      lon: landfall.primary_record.lon,
-      lat: landfall.primary_record.lat,
-      validated: landfall.primary_record.validated,
-      mrgid: landfall.primary_record.mrgid,
-      extracted_at: landfall.primary_record.extracted_at,
-    },
+    route_stop: { lat: evidence.stop.lat, lon: evidence.stop.lon },
+    stop_zone_mrgid: evidence.stop.zoneMrgid,
+    primary_record: evidence.record
+      ? {
+          lon: evidence.record.lon,
+          lat: evidence.record.lat,
+          validated: evidence.record.validated,
+          mrgid: evidence.record.mrgid,
+          extracted_at: evidence.record.extractedAt,
+        }
+      : null,
   });
 
   const reasons: Reason[] = evaluation.reasons.map((code) => ({
     code,
-    detail: reasonDetail(code, landfall, evaluation, assessmentClock),
+    detail: reasonDetail(code, evidence, evaluation, assessmentClock),
   }));
 
   return {
-    caseId: landfall.id,
-    name: landfall.name,
+    caseId: subject.id,
+    name: subject.name ?? evidence.stop.name,
     verdict: evaluation.verdict,
     assessmentClock,
     gapKm: evaluation.gap_km,
     gapKmDisplay: evaluation.gap_km_display,
     ageDays: evaluation.age_days,
     zoneMatch: evaluation.zone_match,
-    stopZoneMrgid: landfall.stop_zone.mrgid,
-    recordMrgid: landfall.primary_record.mrgid,
+    stopZoneMrgid: evidence.stop.zoneMrgid,
+    recordMrgid: evidence.record ? evidence.record.mrgid : null,
     reasons,
     recommendedAction: recommendedAction(evaluation.verdict, evaluation.reasons),
-    sources: caseSources(landfall),
+    sources: evidenceSources(evidence),
   };
+}
+
+function zoneLabel(mrgid: number | null, name: string | undefined): string {
+  const base = `MRGID ${mrgid === null ? "unknown" : mrgid}`;
+  return name ? `${base} (${name})` : base;
 }
 
 function reasonDetail(
   code: ReasonCode,
-  landfall: LandfallCase,
+  evidence: LandfallEvidence,
   evaluation: Evaluation,
   assessmentClock: string,
 ): string {
-  const record = landfall.primary_record;
+  const record = evidence.record;
+  if (!record) {
+    return code === "NO_OFFICIAL_RECORD" ? "No primary official record is present." : code;
+  }
   switch (code) {
     case "ZONE_MISMATCH":
-      return `Stop zone MRGID ${landfall.stop_zone.mrgid} (${landfall.stop_zone.geoname}) does not equal record MRGID ${record.mrgid} (${record.zone.geoname}).`;
+      return `Stop zone ${zoneLabel(evidence.stop.zoneMrgid, evidence.stop.zoneName)} does not equal record ${zoneLabel(record.mrgid, record.zoneName)}.`;
     case "GAP_OVER_LIMIT":
-      return `Unrounded gap is ${evaluation.gap_km} km between ${landfall.route_stop.name} and ${record.name}, shown as ${evaluation.gap_km_display} km, which is over 5 km.`;
+      return `Unrounded gap is ${evaluation.gap_km} km between ${evidence.stop.name} and ${record.name}, shown as ${evaluation.gap_km_display} km, which is over 5 km.`;
     case "SOURCE_EXPIRED":
-      return `${record.id} extracted_at ${record.extracted_at} is ${evaluation.age_days} days before ${assessmentClock}.`;
+      return `${record.id} extracted_at ${record.extractedAt} is ${evaluation.age_days} days before ${assessmentClock}.`;
     case "NOT_VALIDATED":
       return `${record.id} is not validated.`;
     case "GAP_REVIEW":
-      return `Unrounded gap is ${evaluation.gap_km} km between ${landfall.route_stop.name} and ${record.name}, shown as ${evaluation.gap_km_display} km, which is from 1 km through 5 km.`;
+      return `Unrounded gap is ${evaluation.gap_km} km between ${evidence.stop.name} and ${record.name}, shown as ${evaluation.gap_km_display} km, which is from 1 km through 5 km.`;
     case "SOURCE_AGING":
-      return `${record.id} extracted_at ${record.extracted_at} is ${evaluation.age_days} days before ${assessmentClock}.`;
+      return `${record.id} extracted_at ${record.extractedAt} is ${evaluation.age_days} days before ${assessmentClock}.`;
     case "NO_OFFICIAL_RECORD":
       return "No primary official record is present.";
     case "SOURCE_DATE_INVALID":
-      return `${record.id} extracted_at ${record.extracted_at} is not a usable instant on or before ${assessmentClock}.`;
+      return `${record.id} extracted_at ${record.extractedAt} is not a usable instant on or before ${assessmentClock}.`;
     default:
       return code;
   }
@@ -250,6 +277,27 @@ function recommendedAction(verdict: Verdict, reasons: ReasonCode[]): string {
     sentences.push("The record date is missing, unparsable, or after the reference date.");
   }
   return sentences.join(" ");
+}
+
+/** Sources of evidence read from a Jira issue: the entered values, with the record URL when one was given. */
+function evidenceSources(evidence: LandfallEvidence): AssessmentSource[] {
+  const sources: AssessmentSource[] = [
+    {
+      id: "route-stop",
+      title: `Route stop ${evidence.stop.name}`,
+      detail: `lat ${evidence.stop.lat}, lon ${evidence.stop.lon}; zone ${zoneLabel(evidence.stop.zoneMrgid, evidence.stop.zoneName)}`,
+    },
+  ];
+  const record = evidence.record;
+  if (record) {
+    sources.push({
+      id: record.id,
+      title: `${record.name} (official record)`,
+      ...(record.url ? { url: record.url } : {}),
+      detail: `id ${record.id}; lat ${record.lat}, lon ${record.lon}; extracted_at ${record.extractedAt}; validated ${record.validated}; zone ${zoneLabel(record.mrgid, record.zoneName)}`,
+    });
+  }
+  return sources;
 }
 
 function catalogueRepo(id: string): string {

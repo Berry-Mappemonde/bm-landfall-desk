@@ -1,22 +1,34 @@
 import React, { useEffect, useState } from "react";
 import ForgeReconciler, {
+  Box,
   Button,
+  ButtonGroup,
+  Form,
+  FormFooter,
+  FormSection,
   Heading,
+  Inline,
+  Label,
   Link,
   Lozenge,
   SectionMessage,
   Spinner,
   Stack,
   Text,
+  Textfield,
+  useForm,
   useProductContext,
 } from "@forge/react";
 import { invoke } from "@forge/bridge";
 import type { Assessment, Verdict } from "../domain/types";
+import type { PanelState } from "../panel";
 
-interface AssessmentsResponse {
-  assessmentClock: string;
-  assessments: Assessment[];
-  supplementaryContext?: { role: string; items: Array<{ title: string; url: string }> };
+type FormValues = Record<string, string>;
+
+interface SaveResponse {
+  ok: boolean;
+  problems?: string[];
+  panel?: PanelState;
 }
 
 interface SubtaskResponse {
@@ -29,22 +41,30 @@ interface SubtaskResponse {
 const App = () => {
   const context = useProductContext();
   const issue = readIssue(context?.extension);
-  const [data, setData] = useState<AssessmentsResponse | null>(null);
+  const [panel, setPanel] = useState<PanelState | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pendingCase, setPendingCase] = useState<string | null>(null);
+  const [problems, setProblems] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [pendingSubtask, setPendingSubtask] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // The form is re-created (new key) whenever its starting values change: after a load or an example.
+  const [seed, setSeed] = useState<{ key: number; values: FormValues }>({ key: 0, values: {} });
 
   useEffect(() => {
     let cancelled = false;
-    invoke("getAssessments")
+    // The resolver reads the issue from the Forge request context and calls Jira as the current user.
+    invoke("loadPanel")
       .then((response) => {
-        if (!cancelled) {
-          setData(response as AssessmentsResponse);
+        if (cancelled) {
+          return;
         }
+        const state = response as PanelState;
+        setPanel(state);
+        setSeed({ key: 1, values: fieldsOf(state) });
       })
       .catch(() => {
         if (!cancelled) {
-          setError("The assessment could not be loaded.");
+          setError("The issue could not be read.");
         }
       });
     return () => {
@@ -52,95 +72,219 @@ const App = () => {
     };
   }, []);
 
-  async function onCreate(caseId: string): Promise<void> {
-    if (!issue?.id) {
-      setNotice("Open this panel on a Jira issue to create the subtask.");
-      return;
-    }
-    setPendingCase(caseId);
+  async function onSave(values: FormValues): Promise<void> {
+    setSaving(true);
+    setProblems([]);
     setNotice(null);
     try {
-      const response = (await invoke("createSubtask", {
-        caseId,
-        parentIssueId: issue.id,
-      })) as SubtaskResponse;
+      const response = (await invoke("saveEvidence", { values })) as SaveResponse;
+      if (response.ok && response.panel) {
+        setPanel(response.panel);
+        setNotice("Evidence saved on the issue and assessed again.");
+      } else {
+        setProblems(response.problems ?? ["The evidence could not be saved."]);
+      }
+    } catch {
+      setProblems(["The evidence could not be saved."]);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function onCreateSubtask(): Promise<void> {
+    setPendingSubtask(true);
+    setNotice(null);
+    try {
+      const response = (await invoke("createSubtask")) as SubtaskResponse;
       if (!response.ok) {
         setNotice(response.error ?? "Subtask creation failed.");
       } else if (response.created) {
         setNotice(`Subtask ${response.record?.issueKey ?? ""} created.`);
       } else {
-        setNotice(`Subtask ${response.record?.issueKey ?? ""} already exists for this case.`);
+        setNotice(`Subtask ${response.record?.issueKey ?? ""} already exists for this verdict.`);
       }
     } catch {
       setNotice("Subtask creation failed.");
     } finally {
-      setPendingCase(null);
+      setPendingSubtask(false);
     }
   }
+
+  const result = panel?.result;
 
   return (
     <Stack space="space.200">
       <Heading size="medium">Landfall Desk</Heading>
       <Text>
-        Embedded evidence only. Assessment clock {data?.assessmentClock ?? "…"}. No live call to a
-        maritime API.
+        Landfall readiness for {issue?.key ?? "this issue"}, from the evidence on the issue. Assessment
+        clock {panel?.assessmentClock ?? "…"} (UTC).
       </Text>
-      {issue?.key ? <Text>Issue {issue.key}</Text> : null}
       {error ? (
         <SectionMessage appearance="error" title="Assessment unavailable">
           <Text>{error}</Text>
         </SectionMessage>
       ) : null}
-      {!data && !error ? <Spinner /> : null}
-      {data?.assessments.map((assessment) => (
-        <Stack key={assessment.caseId} space="space.100">
-          <Heading size="small">{assessment.name}</Heading>
-          <Lozenge appearance={lozengeAppearance(assessment.verdict)}>{assessment.verdict}</Lozenge>
-          <Text>{assessment.recommendedAction}</Text>
-          <Text>
-            Gap {assessment.gapKmDisplay === null ? "not computed" : `${assessment.gapKmDisplay} km`}.
-            Age {assessment.ageDays === null ? "not computed" : `${assessment.ageDays} days`}. Stop
-            MRGID {assessment.stopZoneMrgid}
-            {assessment.recordMrgid === null ? "" : `, record MRGID ${assessment.recordMrgid}`}.
-          </Text>
-          {assessment.reasons.map((reason) => (
-            <Text key={reason.code}>
-              {reason.code}: {reason.detail}
-            </Text>
+      {!panel && !error ? <Spinner label="Reading the issue" /> : null}
+
+      {result?.status === "ERROR" ? (
+        <SectionMessage appearance="error" title="Issue unreadable">
+          <Text>{result.error}</Text>
+        </SectionMessage>
+      ) : null}
+
+      {result?.status === "INCOMPLETE" ? (
+        <SectionMessage appearance="warning" title="No verdict yet: the evidence is incomplete">
+          {result.problems.map((problem) => (
+            <Text key={problem.field}>{problem.message}</Text>
           ))}
-          {assessment.sources.map((source) => (
-            <Link key={source.id} href={source.url}>
-              {source.title}
-            </Link>
-          ))}
-          <Button
-            appearance="primary"
-            isDisabled={pendingCase === assessment.caseId || !issue?.id}
-            onClick={() => onCreate(assessment.caseId)}
-          >
-            {pendingCase === assessment.caseId ? "Creating…" : "Create the recommended subtask"}
-          </Button>
-        </Stack>
-      ))}
-      {data?.supplementaryContext ? (
+          <Text>Complete the form below, or use an example.</Text>
+        </SectionMessage>
+      ) : null}
+
+      {result?.status === "ASSESSED" ? (
+        <AssessmentCard
+          assessment={result.assessment}
+          origin={result.origin}
+          pendingSubtask={pendingSubtask}
+          onCreateSubtask={onCreateSubtask}
+        />
+      ) : null}
+
+      {panel && result?.status !== "ERROR" ? (
         <Stack space="space.100">
-          <Heading size="small">Supplementary context</Heading>
-          <Text>{data.supplementaryContext.role}</Text>
-          {data.supplementaryContext.items.map((item) => (
-            <Link key={item.url} href={item.url}>
-              {item.title}
-            </Link>
-          ))}
+          <Heading size="small">Landfall evidence</Heading>
+          <Text>
+            Saved on this issue as the {panel.evidenceProperty} issue property. Without a saved
+            property, the panel reads description lines such as "Stop latitude: 41.9192" and fields named
+            like the labels below.
+          </Text>
+          <Inline space="space.100">
+            {panel.examples.map((example) => (
+              <Button
+                key={example.id}
+                onClick={() => {
+                  setProblems([]);
+                  setSeed((current) => ({ key: current.key + 1, values: example.fields as FormValues }));
+                }}
+              >
+                Prefill: {example.label}
+              </Button>
+            ))}
+          </Inline>
+          {problems.length ? (
+            <SectionMessage appearance="error" title="Evidence not saved">
+              {problems.map((problem) => (
+                <Text key={problem}>{problem}</Text>
+              ))}
+            </SectionMessage>
+          ) : null}
+          <EvidenceForm key={seed.key} panel={panel} initial={seed.values} saving={saving} onSave={onSave} />
         </Stack>
       ) : null}
+
       {notice ? (
-        <SectionMessage appearance="warning" title="Subtask">
+        <SectionMessage appearance="information" title="Landfall Desk">
           <Text>{notice}</Text>
         </SectionMessage>
       ) : null}
     </Stack>
   );
 };
+
+const EvidenceForm = (props: {
+  panel: PanelState;
+  initial: FormValues;
+  saving: boolean;
+  onSave: (values: FormValues) => Promise<void>;
+}) => {
+  const { handleSubmit, register, getFieldId } = useForm<FormValues>({ defaultValues: props.initial });
+  return (
+    <Form onSubmit={handleSubmit((values: FormValues) => props.onSave(values))}>
+      <FormSection>
+        {props.panel.formFields.map((field) => (
+          <Box key={field.key}>
+            <Label labelFor={getFieldId(field.key)}>
+              {field.label}
+              {field.required ? " *" : ""}
+            </Label>
+            <Textfield {...register(field.key)} />
+          </Box>
+        ))}
+      </FormSection>
+      <FormFooter>
+        <ButtonGroup>
+          <Button type="submit" appearance="primary" isDisabled={props.saving}>
+            {props.saving ? "Saving…" : "Save evidence and assess"}
+          </Button>
+        </ButtonGroup>
+      </FormFooter>
+    </Form>
+  );
+};
+
+const AssessmentCard = (props: {
+  assessment: Assessment;
+  origin: Record<string, string | undefined>;
+  pendingSubtask: boolean;
+  onCreateSubtask: () => Promise<void>;
+}) => {
+  const { assessment } = props;
+  const origins = summariseOrigins(props.origin);
+  return (
+    <Stack space="space.100">
+      <Inline space="space.100">
+        <Heading size="small">{assessment.name}</Heading>
+        <Lozenge appearance={lozengeAppearance(assessment.verdict)} isBold>
+          {assessment.verdict}
+        </Lozenge>
+      </Inline>
+      {assessment.gapKmDisplay ? <Text>Gap {assessment.gapKmDisplay} km</Text> : null}
+      {assessment.ageDays !== null ? <Text>Record age {assessment.ageDays} days</Text> : null}
+      {origins ? <Text>Evidence read from: {origins}.</Text> : null}
+      <Text>{assessment.recommendedAction}</Text>
+      {assessment.reasons.map((reason) => (
+        <Text key={reason.code}>
+          {reason.code}: {reason.detail}
+        </Text>
+      ))}
+      {assessment.sources.map((source) =>
+        source.url ? (
+          <Link key={source.id} href={source.url}>
+            {source.title}
+          </Link>
+        ) : (
+          <Text key={source.id}>
+            {source.title}: {source.detail}
+          </Text>
+        ),
+      )}
+      {assessment.verdict !== "READY" ? (
+        <Button appearance="primary" isDisabled={props.pendingSubtask} onClick={() => props.onCreateSubtask()}>
+          {props.pendingSubtask ? "Creating…" : "Create the recommended subtask"}
+        </Button>
+      ) : null}
+    </Stack>
+  );
+};
+
+function fieldsOf(state: PanelState): FormValues {
+  return "fields" in state.result ? ({ ...state.result.fields } as FormValues) : {};
+}
+
+function summariseOrigins(origin: Record<string, string | undefined>): string {
+  const counts = new Map<string, number>();
+  for (const value of Object.values(origin)) {
+    if (value) {
+      counts.set(value, (counts.get(value) ?? 0) + 1);
+    }
+  }
+  const names: Record<string, string> = {
+    property: "the saved evidence property",
+    field: "issue fields",
+    description: "the description",
+  };
+  return [...counts.entries()].map(([value, count]) => `${count} from ${names[value] ?? value}`).join(", ");
+}
 
 function lozengeAppearance(verdict: Verdict): "success" | "inprogress" | "removed" {
   if (verdict === "READY") {

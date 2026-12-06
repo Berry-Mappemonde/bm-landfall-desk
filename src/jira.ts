@@ -40,6 +40,19 @@ export function assertIssueId(issueId: string): string {
   return issueId;
 }
 
+/** A Jira issue key (LAND-12) or a numeric issue id. Returned upper-cased for a key. */
+export function assertIssueRef(ref: string): string {
+  const trimmed = ref.trim();
+  if (/^[0-9]+$/.test(trimmed)) {
+    return trimmed;
+  }
+  const key = trimmed.toUpperCase();
+  if (!/^[A-Z][A-Z0-9]{1,9}-[0-9]+$/.test(key)) {
+    throw new Error("issue must be a Jira issue key such as LAND-12, or a numeric issue id.");
+  }
+  return key;
+}
+
 export function assertLabel(label: string): string {
   if (!/^[a-z0-9-]+$/.test(label)) {
     throw new Error("label must contain only lowercase letters, digits and hyphens.");
@@ -47,40 +60,63 @@ export function assertLabel(label: string): string {
   return label;
 }
 
-export function asAppClient(): RequestProductMethod {
-  return api.asApp().requestJira;
+/** A Jira REST client reduced to what the app needs, so the logic can be tested without Forge. */
+export interface JiraClient {
+  request(path: string, init?: { method?: string; body?: unknown }): Promise<JiraResponse>;
 }
 
-export function asUserClient(): RequestProductMethod {
-  return api.asUser().requestJira;
+export interface JiraResponse {
+  status: number;
+  ok: boolean;
+  body: unknown;
 }
 
+function clientFor(requestJira: RequestProductMethod): JiraClient {
+  return {
+    async request(path, init) {
+      const response = await requestJira(assumeTrustedRoute(path), {
+        method: init?.method ?? "GET",
+        headers: {
+          Accept: "application/json",
+          ...(init?.body ? { "Content-Type": "application/json" } : {}),
+        },
+        body: init?.body ? JSON.stringify(init.body) : undefined,
+      });
+      const text = await response.text();
+      return { status: response.status, ok: response.ok, body: text ? safeJson(text) : null };
+    },
+  };
+}
+
+/** Runs as the app. Used only by the seed function. */
+export function asAppClient(): JiraClient {
+  return clientFor(api.asApp().requestJira);
+}
+
+/** Runs as the person using the app, so Jira permissions of that person apply. */
+export function asUserClient(): JiraClient {
+  return clientFor(api.asUser().requestJira);
+}
+
+/** Calls Jira and throws on a non-2xx response. */
 export async function jira(
-  client: RequestProductMethod,
+  client: JiraClient,
   path: string,
   init?: { method?: string; body?: unknown },
 ): Promise<unknown> {
-  const response = await client(assumeTrustedRoute(path), {
-    method: init?.method ?? "GET",
-    headers: {
-      Accept: "application/json",
-      ...(init?.body ? { "Content-Type": "application/json" } : {}),
-    },
-    body: init?.body ? JSON.stringify(init.body) : undefined,
-  });
-  const text = await response.text();
-  const parsed = text ? safeJson(text) : null;
+  const response = await client.request(path, init);
   if (!response.ok) {
+    const parsed = response.body;
     const detail = typeof parsed === "string" ? parsed : JSON.stringify(parsed);
     throw new Error(
       `Jira ${response.status} on ${init?.method ?? "GET"} ${path}: ${detail.slice(0, 500)}`,
     );
   }
-  return parsed;
+  return response.body;
 }
 
 export async function listIssueTypes(
-  client: RequestProductMethod,
+  client: JiraClient,
   projectKey: string,
 ): Promise<IssueTypeInfo[]> {
   const payload = await jira(
@@ -106,7 +142,7 @@ export function chooseSubtaskType(types: IssueTypeInfo[]): IssueTypeInfo | undef
 }
 
 export async function findLabeledIssue(
-  client: RequestProductMethod,
+  client: JiraClient,
   projectKey: string,
   label: string,
 ): Promise<CreatedIssue | undefined> {

@@ -1,21 +1,49 @@
 import Resolver from "@forge/resolver";
 import { createRecommendedSubtask } from "../actions";
-import raw from "../data/landfall_cases.json";
-import { EMBEDDED_ASSESSMENT_CLOCK, evaluateEmbeddedCases } from "../domain/cases";
+import { asUserClient } from "../jira";
+import { loadPanel, savePanel } from "../panel";
 
 const resolver = new Resolver();
 
-resolver.define("getAssessments", () => ({
-  assessmentClock: EMBEDDED_ASSESSMENT_CLOCK,
-  assessments: evaluateEmbeddedCases(),
-  supplementaryContext: raw.supplementaryContext,
-}));
+/**
+ * The issue is read from the Forge request context (`extension.issue`), never from the browser payload,
+ * and every Jira call runs as the user who opened the panel.
+ */
+function currentIssue(context: { extension?: { issue?: { id?: unknown; key?: unknown } } }): {
+  id: string;
+  ref: string;
+} {
+  const issue = context.extension?.issue;
+  const id = issue?.id === undefined ? "" : String(issue.id);
+  const key = typeof issue?.key === "string" ? issue.key : "";
+  const ref = key || id;
+  if (!ref) {
+    throw new Error("Open this panel on a Jira issue.");
+  }
+  return { id, ref };
+}
 
-resolver.define("createSubtask", async (request: { payload?: { caseId?: string; parentIssueId?: string } }) => {
-  const caseId = request.payload?.caseId ?? "";
-  const parentIssueId = request.payload?.parentIssueId ?? "";
+resolver.define("loadPanel", async (request) => {
+  const issue = currentIssue(request.context);
+  return loadPanel(asUserClient(), issue.ref, new Date());
+});
+
+resolver.define("saveEvidence", async (request) => {
+  const issue = currentIssue(request.context);
+  const raw = (request.payload as { values?: unknown } | undefined)?.values;
+  const values = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   try {
-    const result = await createRecommendedSubtask({ parentIssueId, caseId });
+    return await savePanel(asUserClient(), issue.ref, values, new Date());
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "The evidence could not be saved.";
+    return { ok: false as const, problems: [message] };
+  }
+});
+
+resolver.define("createSubtask", async (request) => {
+  try {
+    const issue = currentIssue(request.context);
+    const result = await createRecommendedSubtask({ parentIssueId: issue.id });
     return { ok: true as const, ...result };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Subtask creation failed.";

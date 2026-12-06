@@ -1,12 +1,37 @@
 # BM Landfall Desk
 
-Atlassian Forge app for Codegeist 2026, by Association Berry-Mappemonde. It turns one embedded port call (a landfall) into a traceable Jira decision: `READY`, `NEEDS_REVIEW`, or `BLOCKED`, with the missing or stale evidence and a recommended action.
+Atlassian Forge app for Codegeist 2026, by Association Berry-Mappemonde. It reads the **current Jira issue** and tells you whether the port call (landfall) described on it is ready for human validation: `READY`, `NEEDS_REVIEW`, or `BLOCKED`, with every reason, the missing or stale evidence, and a recommended action.
 
-The case inputs are copied from the canonical PICO bundle in `Berry-Mappemonde/bm-harbor-spatial` (`shared/harbor_spatial_bundle.json` at commit `baf880025ddf81bd8c8c83c91b6f80c56c29169d`, sha256 `9caba6191ede37adebf79b32d6de16cf7ed8b54f6094b807b0101ee12db38321`). The running app does not call external APIs. That upstream repository is not modified by this app.
+Category: **Specialized Industries** (maritime and logistics port-call formalities). Bonus entries: **Best Agents** (`rovo:agent` + `action`) and **Best app with Atlassian MCP** (`rovo:mcp`). Both the agent and the MCP tool run the same assessment as the issue panel, on the same issue fields.
 
-Ajaccio and Marigot are named waypoints on NAVIGUIDE `route_2027` (`NAVIGUIDE 2027, La Rochelle to Marigot`).
+## What it does on a real issue
 
-## Judge path (under 3 minutes)
+1. A work item carries landfall evidence: the route stop position, the stop zone, and the official port record (position, zone, extraction date, validated yes or no).
+2. The **Landfall Desk** panel on the issue reads that evidence, runs the rules below, and shows the verdict with the reasons. Edit the issue (or the form) and the verdict follows. The verdict is never stored: it is recomputed from the issue every time.
+3. The **Landfall Desk** Rovo agent and the **Landfall Desk MCP** tool (`assess-landfall`) take an issue key (or the issue the user is viewing) and return the same verdict. They are read-only and run as the invoking user.
+4. If the verdict is `NEEDS_REVIEW` or `BLOCKED`, one button creates the follow-up subtask, once per issue and verdict.
+
+If the evidence is incomplete, there is **no verdict**: the panel, the agent and the tool say exactly what is missing. A landfall with no official record at all is a legitimate `NEEDS_REVIEW` (`NO_OFFICIAL_RECORD`), not an error.
+
+### Where the evidence is read from
+
+All Jira reads use the official REST API as the current user (`asUser`), so a user only gets a verdict on issues they may see. When a field exists in several places, the first of these wins, and the panel shows which source each value came from:
+
+| Priority | Source | How |
+| --- | --- | --- |
+| 1 | Issue property `bm.landfall.evidence` | Written by the panel form ("Save evidence and assess") with the Edit issues permission. [Issue properties](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-properties/). |
+| 2 | Issue fields | Any field, including a custom field, whose display name is one of the labels below (`Landfall stop latitude` and `Stop latitude` both match). Read with `GET /rest/api/3/issue/{issueIdOrKey}?fields=*all&expand=names` ([Get issue](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/#api-rest-api-3-issue-issueidorkey-get)). |
+| 3 | Description | Lines such as `Stop latitude: 41.9192` or `Stop latitude = 41.9192`, in plain text, lists or a two-column table (Atlassian Document Format). The issue summary is the default stop name. |
+
+| Label | Required | Notes |
+| --- | --- | --- |
+| Stop latitude, Stop longitude | yes | Decimal degrees. `41,9192` is accepted. |
+| Stop zone MRGID | no | Marine Regions MRGID of the stop zone. An unknown stop zone next to a record is a `ZONE_MISMATCH`, as in the PICO rules. |
+| Stop name, Stop zone name | no | Display only. |
+| Record latitude, Record longitude, Record zone MRGID, Record extracted at, Record validated | all five, if any record field is given | `Record extracted at` is an ISO instant (`2026-08-26T11:14:21Z`) or a day. `Record validated` is yes or no (oui and non too). A partly filled record is reported, never guessed. |
+| Record id, Record name, Record zone name, Record URL | no | Display and traceability. A record URL becomes a source link. |
+
+## Judge path (under 3 minutes, offline)
 
 ```bash
 npm install
@@ -14,16 +39,20 @@ npm test
 npm run typecheck
 ```
 
-Node.js 22 or newer. No Atlassian account, no Forge CLI, and no network beyond `npm install` are required for this path.
+Node.js 22 or newer. No Atlassian account, no Forge CLI, and no network beyond `npm install` are required for this path. The tests run the PICO vectors, the parsing of fields, description and property, the assessment of arbitrary inputs (including 300 pseudo-random ones checked against the PICO evaluator), the panel and the Rovo action against a fake Jira client, the subtask and seed flows, and the manifest.
 
-Reference date: **2026-12-06**. Distance is the haversine with Earth radius **6371.0 km**, compared unrounded and shown to 0.1 km, half-up. Age is whole UTC calendar days from `extracted_at` to that reference date.
+## Examples: Ajaccio and Marigot
 
-| Case | Verdict | Shown gap | Age | Why |
+Ajaccio and Marigot are two example inputs, not code paths. They prefill the panel form (buttons **Prefill: Ajaccio** and **Prefill: Marigot**), they are written on the two optional demo issues created by the seed function, and `caseId` (`ajaccio` or `marigot`) lets the agent evaluate one without an issue. They are named waypoints on NAVIGUIDE `route_2027` (`NAVIGUIDE 2027, La Rochelle to Marigot`). Their inputs are copied from the canonical PICO bundle in `Berry-Mappemonde/bm-harbor-spatial` (`shared/harbor_spatial_bundle.json` at commit `baf880025ddf81bd8c8c83c91b6f80c56c29169d`, sha256 `9caba6191ede37adebf79b32d6de16cf7ed8b54f6094b807b0101ee12db38321`). That upstream repository is not modified by this app. The running app does not call external APIs.
+
+Reference date for this table: **2026-12-06**, the clock the examples are pinned to when evaluated with `caseId` and in the tests. Distance is the haversine with Earth radius **6371.0 km**, compared unrounded and shown to 0.1 km, half-up. Age is whole UTC calendar days from `extracted_at` to the reference date.
+
+| Example | Verdict | Shown gap | Age | Why |
 | --- | --- | --- | --- | --- |
 | `ajaccio` | `READY` | 0.8 km | 102 days | `route_2027` waypoint 41.9192, 8.7386 against BI places-v1 record `6f5fe17a-0790-433a-bf93-ccf1caa83212` (41.9263991, 8.7376029), extracted 2026-08-26T11:14:21Z. Both zones are MRGID 5677. The bundle records the gap as 0.804743 km at 6 decimal places. |
-| `marigot` | `BLOCKED` | 12.9 km | 102 days | Waypoint 18.0829, -63.0922 (stop MRGID 8495, Collectivity of Saint Martin) against Road Bay `290f4bbc-dfc2-4b0c-b7e3-7eb40b524467` (18.1993278, -63.0948151, record MRGID 8412, Anguilla), extracted 2026-08-26T10:43:01Z. Reasons: `ZONE_MISMATCH`, `GAP_OVER_LIMIT`. The bundle records the gap as 12.949129 km at 6 decimal places. |
+| `marigot` | `BLOCKED` | 12.9 km | 102 days | Waypoint 18.0829, -63.0922 (stop MRGID 8495, Collectivity of Saint Martin) against Road Bay `290f4bbc-dfc2-4b0c-b7e3-7eb40b524467` (18.1993278, -63.0948151, record MRGID 8412, Anguilla), extracted 2026-08-26T10:43:01Z. Reasons: `ZONE_MISMATCH`, `GAP_OVER_LIMIT`. The conflict is the EEZ limit between the French zone of the stop and the Anguilla zone of the record. (On the island itself the land border is France and the Netherlands, FR/NL; it plays no part here.) The bundle records the gap as 12.949129 km at 6 decimal places. |
 
-An unvalidated Ajaccio record is stored as hidden. Hidden records do not change the verdict. Provenance, licences, and the supplementary pages are in [DATA_SOURCES.md](DATA_SOURCES.md).
+On a real issue the clock is the **current UTC day**, set by the server (the panel, the agent and the tool never accept a date from the browser or the model). So an issue holding the Ajaccio evidence shows an age that grows by one day per day: it stays `READY` until 2027-02-21 and becomes `NEEDS_REVIEW` (`SOURCE_AGING`, 180 days) on 2027-02-22. An unvalidated Ajaccio record is stored as hidden in the bundle. Hidden records do not change the verdict. Provenance, licences, and the supplementary pages are in [DATA_SOURCES.md](DATA_SOURCES.md).
 
 ## For judges
 
@@ -36,20 +65,43 @@ The app is distributed with the Forge distribution status **Sharing**, so anyone
 1. Open the install link: `INSTALL_LINK_PENDING` (generated in the developer console once the app is deployed to production and sharing is enabled; it is added here and in the Devpost submission at that point).
 2. Choose your Atlassian site and select **Jira**. You must be an admin of that site.
 3. Review the permissions and install: `read:jira-work`, `write:jira-work`, `storage:app`. Nothing else is requested, and there are no external network calls.
-4. Open any Jira work item and click the **Landfall Desk** icon to add the panel. It shows both embedded cases (Ajaccio `READY`, Marigot `BLOCKED`) on the clock `2026-12-06`.
-5. In Rovo Chat, ask the **Landfall Desk** agent to "Assess the Marigot landfall". It calls the read-only `assess-landfall` action and does not create or change any issue.
+4. Open any Jira work item and click the **Landfall Desk** icon to add the panel. On an issue with no landfall evidence it says what is missing. Click **Prefill: Marigot**, then **Save evidence and assess**: the panel shows `BLOCKED` (12.9 km, `ZONE_MISMATCH`, `GAP_OVER_LIMIT`). Now set the record latitude and longitude to the stop's (`18.0829`, `-63.0922`) and the record zone MRGID to `8495`, and save again: the panel turns `READY` (0.0 km, same zone).
+5. In Rovo Chat, open the issue and ask the **Landfall Desk** agent "Is the landfall on this issue ready for validation?", or name another issue ("Assess the landfall on issue LAND-12"). It calls the read-only `assess-landfall` action as you and does not create or change any issue.
 6. Optional, Rovo Studio: add the **Landfall Desk MCP** tool (`rovo:mcp`, Preview) to a custom agent. External MCP clients stay off until a site or org admin enables the tools in Atlassian Administration, under Connected apps ([Rovo MCP](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-mcp/)).
+7. Optional demo data: the seed function creates two issues, `BM-LANDFALL-AJACCIO` and `BM-LANDFALL-MARIGOT`, that carry the example evidence ([docs/J1_CHECKLIST.md](docs/J1_CHECKLIST.md), section 6).
 
-The "Create subtask" button on the Marigot card writes to Jira as the current user, and is the only write path in the UI. The MIT licence is in [LICENSE](LICENSE).
+The "Create the recommended subtask" button writes to Jira as the current user. It appears only for `NEEDS_REVIEW` and `BLOCKED`. Saving the evidence form writes one issue property as the current user. These are the only write paths. The MIT licence is in [LICENSE](LICENSE).
+
+### Scopes: the minimum, and why
+
+| Scope | Used for |
+| --- | --- |
+| `read:jira-work` | `GET` issue, `GET` issue property, `GET` create metadata, and the `POST /search/jql` read of the optional seed. Also all of the agent and MCP tool. |
+| `write:jira-work` | `PUT` the evidence issue property (panel form), `POST` the follow-up subtask, and `POST` the two optional demo issues. |
+| `storage:app` | `@forge/kvs`: one idempotency record per issue and verdict, so a double click does not create two subtasks. Required by [Forge KVS](https://developer.atlassian.com/platform/forge/storage-reference/kvs/). |
+
+Reading real issue fields needs nothing beyond `read:jira-work`. Writing the evidence property reuses `write:jira-work`, already needed for the subtask, so this version adds no scope (the classic scope of each REST operation is in the [Jira Cloud platform REST API](https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/)). There is no external fetch, no Teamwork Graph, no Forge LLM, no licence in the manifest and no Marketplace listing.
+
+### Why this meets the prize criteria
+
+- **Technological Implementation**: the panel, the agent and the MCP tool read the live Jira issue through the official REST API as the invoking user, parse it (issue property, labelled fields, Atlassian Document Format description), and run one deterministic evaluator. There is no hard-coded demo path: Ajaccio and Marigot are prefilled examples of the same inputs.
+- **Best Agents**: a `rovo:agent` whose single `action` reads the user's current issue (or a named one), explains each reason, says what is missing, and refuses to guess on incomplete evidence. The action ignores any date from the model, because the clock is server-side ([Rovo agent](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-agent/), [Rovo action](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-action/)).
+- **Best app with Atlassian MCP**: one `rovo:mcp` module exposes that same read-only `GET` action as a tool, with an `issueKey` input and the `context.jira.issueKey` fallback, as in [Read Jira issues with a Rovo MCP tool](https://developer.atlassian.com/platform/forge/read-jira-issues-with-a-rovo-mcp-tool/) ([Rovo MCP](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-mcp/)). Known Preview caveat from that page: for an external MCP client, `asUser()` can fail unless the user has a Connected apps consent entry. The tool then returns a clear error. It does not fall back to `asApp()`, which would read issues the user cannot see.
+- **Specialized Industries**: a readiness check before a decision (missing or stale evidence, gap, zone) on maritime port-call requests.
 
 ### Docs followed
 
 - [Rovo MCP module (`rovo:mcp`)](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-mcp/): one read-only `GET` action exposed as a tool.
 - [Manifest, `app.rovo` metadata](https://developer.atlassian.com/platform/forge/manifest-reference/#rovo-metadata): `tag`, `description` and `keywords`, required for `rovo:mcp` from 5 January 2027 ([changelog, 27 Nov 2026](https://developer.atlassian.com/platform/forge/changelog/)).
 - [Rovo Agent module (`rovo:agent`)](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-agent/): `icon`, `conversationStarters`, `followUpPrompt`, `actions`.
-- [Rovo Action module (`action`)](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-action/): `actionVerb: GET`, typed inputs, and no trust in model-supplied values (the assessment clock is fixed server-side).
-- [Build a Rovo MCP hello world app](https://developer.atlassian.com/platform/forge/build-a-hello-world-rovo-mcp/) and [Read Jira issues with a Rovo MCP tool](https://developer.atlassian.com/platform/forge/read-jira-issues-with-a-rovo-mcp-tool/): scopes limited to what the functions call.
+- [Rovo Action module (`action`)](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-action/): `actionVerb: GET`, typed optional inputs, and no trust in model-supplied values (the assessment clock is fixed server-side).
+- [Build a Rovo MCP hello world app](https://developer.atlassian.com/platform/forge/build-a-hello-world-rovo-mcp/): the `context` object on the action payload (`context.jira.issueKey`), used to default to the user's current issue.
+- [Read Jira issues with a Rovo MCP tool](https://developer.atlassian.com/platform/forge/read-jira-issues-with-a-rovo-mcp-tool/): `asUser().requestJira` with `read:jira-work`, scopes limited to what the functions call.
+- [Product fetch: `asUser` and `asApp`](https://developer.atlassian.com/platform/forge/runtime-reference/fetch-api/#product-authentication): the app reads and writes issues as the user; only the optional seed runs as the app.
+- [Forge resolver](https://developer.atlassian.com/platform/forge/runtime-reference/forge-resolver/): the panel backend reads the issue from the request `context.extension.issue`, not from the browser payload.
 - [Jira issue panel module](https://developer.atlassian.com/platform/forge/manifest-reference/modules/jira-issue-panel/): UI Kit (`render: native`) with the required `icon`.
+- [UI Kit `Form`](https://developer.atlassian.com/platform/forge/ui-kit/components/form/) with `useForm`, [`Textfield`](https://developer.atlassian.com/platform/forge/ui-kit/components/textfield/) and [`useProductContext`](https://developer.atlassian.com/platform/forge/ui-kit/hooks/use-product-context/): the evidence form on the issue. (`view.getContext` is documented for Custom UI, so the UI Kit panel uses `useProductContext`.)
+- [Jira REST API: Get issue and issue properties](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-properties/): reading the fields and the stored evidence property.
 - [Key-Value Store](https://developer.atlassian.com/platform/forge/storage-reference/kvs/): `@forge/kvs` with the `storage:app` scope, for idempotent subtask keys.
 - [Permissions](https://developer.atlassian.com/platform/forge/manifest-reference/permissions/): minimum scopes.
 - [Distribute your apps](https://developer.atlassian.com/platform/forge/distribute-your-apps/): distribution status Sharing and the install link.
@@ -58,7 +110,7 @@ The "Create subtask" button on the Marigot card writes to Jira as the current us
 
 ## Rules
 
-`evaluateHarbor` follows the PICO conventions in `shared/evaluator_test_vectors.json`, copied byte for byte into `src/data/evaluator_test_vectors.json`. `evaluateLandfall` runs that function on one embedded escale. The reference date is injected, so the demo does not use `Date.now()`.
+`evaluateHarbor` follows the PICO conventions in `shared/evaluator_test_vectors.json`, copied byte for byte into `src/data/evaluator_test_vectors.json`. `assessEvidence` runs that function on any evidence (an issue, the form, an example); `evaluateLandfall` does the same for one built-in example. The reference date is injected: the examples and the tests pin it to 2026-12-06, and the live panel, agent and tool pass the server's current UTC day.
 
 Blocked if any of these is true:
 
@@ -84,26 +136,30 @@ Forge resolves function handlers relative to `src/`.
 
 | Path | Role |
 | --- | --- |
-| `manifest.yml` | `jira:issuePanel`, `function`, `rovo:agent`, `rovo:mcp`, the read-only `action` module (`actionVerb: GET`), and `app.rovo` metadata |
+| `manifest.yml` | `jira:issuePanel`, `function`, `rovo:agent`, `rovo:mcp`, the read-only `action` module (`actionVerb: GET`, optional `issueKey` and `caseId` inputs), and `app.rovo` metadata |
 | `static/assets/icons/landfall-desk.svg` | Icon for the Rovo agent and the issue panel |
-| `src/data/landfall_cases.json` | The two escales, the bundle provenance, and supplementary context |
+| `src/data/landfall_cases.json` | The two example escales, the bundle provenance, and supplementary context |
 | `src/data/evaluator_test_vectors.json` | The PICO golden vectors, byte-identical to the upstream file |
-| `src/domain/evaluator.ts` | Haversine, age, and the verdict rules |
+| `src/domain/evaluator.ts` | Haversine, age, the verdict rules, and `assessEvidence` for any evidence |
+| `src/domain/evidence.ts` | Reading evidence from the issue property, labelled fields and description (ADF), parsing and validation |
 | `src/domain/types.ts` | Shared types |
-| `src/domain/cases.ts` | Loads the bundle clock and the two cases |
-| `src/resolvers/index.ts` | Panel resolver: `getAssessments`, `createSubtask` |
-| `src/seed.ts` | Idempotent creation of the two demo issues, as the app |
-| `src/actions.ts` | Idempotent subtask creation, as the current user. Key `bm.landfall.subtask.<issueId>.<caseId>` in Forge KVS |
-| `src/rovo.ts` | Read-only `assess-landfall`. Ignores any clock supplied by the model |
-| `src/frontend/index.tsx` | UI Kit panel |
-| `tests/evaluator.test.ts` | Every PICO vector, plus the two embedded verdicts |
+| `src/domain/cases.ts` | Loads the bundle clock and the two examples, and their form prefill |
+| `src/jira.ts` | Jira REST client (`asUser`, and `asApp` for the seed only), reduced to one interface |
+| `src/issue-assessment.ts` | Reads the current issue and assesses it; saves the evidence property |
+| `src/panel.ts` | What the panel loads and saves |
+| `src/resolvers/index.ts` | Panel resolver: `loadPanel`, `saveEvidence`, `createSubtask`. The issue comes from the request context |
+| `src/seed.ts` | Optional, idempotent creation of the two example issues, as the app |
+| `src/actions.ts` | Idempotent subtask creation, as the current user. Key `bm.landfall.subtask.<issueId>.<verdict>` in Forge KVS |
+| `src/rovo.ts` | Read-only `assess-landfall` for the agent and the MCP tool. Ignores any clock supplied by the model |
+| `src/frontend/index.tsx` | UI Kit panel: verdict, reasons, evidence form, example buttons |
+| `tests/` | PICO vectors; evidence parsing; arbitrary-input assessment; panel, Rovo action, subtask and seed against a fake Jira; manifest |
 | `docs/J1_CHECKLIST.md` | Manual Atlassian steps for the association |
 
 `manifest.yml` uses the placeholder app id `ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000`. `forge register` replaces it. Do not commit tokens or `.forge/` credentials.
 
 ## What this milestone does not do
 
-The panel, the seed function, and the Rovo action have not been executed against a Jira Cloud site. There is no developer account and no site in this repository. The checklist for creating the account, a demo site (`forge site provision`), `forge register`, `forge deploy -e production`, `forge install`, and external sharing is [docs/J1_CHECKLIST.md](docs/J1_CHECKLIST.md).
+The panel, the seed function, and the Rovo action have not been executed against a Jira Cloud site: their Jira calls are tested against a fake client that follows the documented REST shapes, and the UI Kit panel is type-checked, not rendered. There is no developer account and no site in this repository, no `forge login`, and no deploy. The checklist for creating the account, a demo site (`forge site provision`), `forge register`, `forge deploy -e production`, `forge install`, and external sharing is [docs/J1_CHECKLIST.md](docs/J1_CHECKLIST.md).
 
 ## Licence
 

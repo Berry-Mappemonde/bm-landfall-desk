@@ -74,7 +74,8 @@ export interface Reason {
 export interface AssessmentSource {
   id: string;
   title: string;
-  url: string;
+  /** Absent when the evidence entered on a Jira issue carries no URL. */
+  url?: string;
   detail: string;
 }
 
@@ -89,7 +90,8 @@ export interface Assessment {
   gapKmDisplay: string | null;
   ageDays: number | null;
   zoneMatch: boolean | null;
-  stopZoneMrgid: number;
+  /** Null when the stop zone is unknown. An unknown stop zone with a record present is a ZONE_MISMATCH. */
+  stopZoneMrgid: number | null;
   recordMrgid: number | null;
   reasons: Reason[];
   recommendedAction: string;
@@ -126,4 +128,31 @@ export interface Evaluation {
   gap_km_display: string | null;
   age_days: number | null;
   zone_match: boolean | null;
+}
+
+/**
+ * The inputs of one landfall assessment, whatever their origin: the fields of a Jira issue,
+ * the form of the issue panel, or one of the two built-in examples.
+ */
+export interface LandfallEvidence {
+  stop: {
+    name: string;
+    lat: number;
+    lon: number;
+    /** Marine Regions MRGID of the zone the stop falls in. Null when not provided. */
+    zoneMrgid: number | null;
+    zoneName?: string;
+  };
+  /** Null when no official record is provided. The verdict is then NEEDS_REVIEW (NO_OFFICIAL_RECORD). */
+  record: null | {
+    id: string;
+    name: string;
+    lat: number;
+    lon: number;
+    mrgid: number;
+    zoneName?: string;
+    extractedAt: string;
+    validated: boolean;
+    url?: string;
+  };
 }

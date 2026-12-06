@@ -75,7 +75,7 @@ Named waypoint **Marigot (Saint-Martin)** on the same route.
 | Shown gap / age | 12.9 km / 102 days |
 | Reasons | `ZONE_MISMATCH`, `GAP_OVER_LIMIT` |
 
-`hidden_records` is an empty array. The EEZ conflict is the stop MRGID 8495 against the record MRGID 8412. The bundle's `zone_borders` entry `fr-uk-saint-martin-anguilla` names that border. Its line geometry is not copied into this app.
+`hidden_records` is an empty array. The EEZ conflict is the stop MRGID 8495 (French zone) against the record MRGID 8412 (Anguilla zone): an EEZ limit at sea. The bundle's `zone_borders` entry `fr-uk-saint-martin-anguilla` is the identifier of that EEZ limit. On the island itself the border is FR/NL. Its line geometry is not copied into this app.
 
 ## Supplementary context
 

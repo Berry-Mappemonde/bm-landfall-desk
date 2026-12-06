@@ -1,5 +1,5 @@
 import { kvs } from "@forge/kvs";
-import { evaluateEmbeddedCase } from "./domain/cases";
+import { assessIssue } from "./issue-assessment";
 import {
   adf,
   asUserClient,
@@ -8,13 +8,13 @@ import {
   chooseSubtaskType,
   jira,
   listIssueTypes,
+  type JiraClient,
 } from "./jira";
 
 export interface SubtaskRecord {
   parentIssueId: string;
   issueId: string;
   issueKey: string;
-  caseId: string;
   verdict: string;
   idempotencyKey: string;
 }
@@ -24,32 +24,52 @@ export interface SubtaskResult {
   record: SubtaskRecord;
 }
 
+export interface SubtaskDeps {
+  client?: JiraClient;
+  store?: {
+    get(key: string): Promise<SubtaskRecord | undefined | null>;
+    set(key: string, value: SubtaskRecord): Promise<unknown>;
+  };
+  now?: () => Date;
+}
+
 /**
- * Creates the recommended subtask once per parent issue and landfall case.
- * Runs as the current user. The idempotency key lives in Forge KVS.
+ * Creates the recommended follow-up subtask for the issue the panel is open on.
+ * The verdict is recomputed here from the issue, as the current user; nothing is taken from the browser.
+ * One subtask per parent issue and verdict, keyed in Forge KVS. A READY verdict has nothing to follow up.
  */
-export async function createRecommendedSubtask(input: {
-  parentIssueId: string;
-  caseId: string;
-}): Promise<SubtaskResult> {
+export async function createRecommendedSubtask(
+  input: { parentIssueId: string },
+  deps: SubtaskDeps = {},
+): Promise<SubtaskResult> {
   const parentIssueId = assertIssueId(input.parentIssueId);
-  const caseId = input.caseId.trim().toLowerCase();
-  const assessment = evaluateEmbeddedCase(caseId);
-  if (!assessment) {
-    throw new Error(`Unknown landfall case: ${caseId}`);
+  const client = deps.client ?? asUserClient();
+  const store = deps.store ?? {
+    get: (key: string) => kvs.get<SubtaskRecord>(key),
+    set: (key: string, value: SubtaskRecord) => kvs.set(key, value),
+  };
+
+  const result = await assessIssue(client, parentIssueId, (deps.now ?? (() => new Date()))());
+  if (result.status === "ERROR") {
+    throw new Error(result.error);
+  }
+  if (result.status === "INCOMPLETE") {
+    throw new Error("The landfall evidence on this issue is incomplete. Complete it before creating a subtask.");
+  }
+  const { assessment, issue } = result;
+  if (assessment.verdict === "READY") {
+    throw new Error("The verdict is READY. There is nothing to follow up.");
   }
 
-  const idempotencyKey = `bm.landfall.subtask.${parentIssueId}.${assertLabel(caseId)}`;
-  const existing = await kvs.get<SubtaskRecord>(idempotencyKey);
+  const idempotencyKey = `bm.landfall.subtask.${parentIssueId}.${assertLabel(
+    assessment.verdict.toLowerCase().replace(/_/g, "-"),
+  )}`;
+  const existing = await store.get(idempotencyKey);
   if (existing) {
     return { created: false, record: existing };
   }
 
-  const client = asUserClient();
-  const parent = (await jira(client, `/rest/api/3/issue/${parentIssueId}?fields=project,summary`)) as {
-    fields?: { project?: { key?: string } };
-  };
-  const projectKey = parent.fields?.project?.key;
+  const projectKey = issue.projectKey;
   if (!projectKey) {
     throw new Error("Parent issue has no project key.");
   }
@@ -67,9 +87,9 @@ export async function createRecommendedSubtask(input: {
         parent: { id: parentIssueId },
         issuetype: { id: subtaskType.id },
         summary: `[Landfall ${assessment.verdict}] ${assessment.name}`,
-        labels: ["bm-landfall-subtask", `landfall-${caseId}`],
+        labels: ["bm-landfall-subtask", `landfall-${assessment.verdict.toLowerCase().replace(/_/g, "-")}`],
         description: adf(
-          `${assessment.recommendedAction} Assessment clock ${assessment.assessmentClock}. Verdict ${assessment.verdict}.`,
+          `${assessment.recommendedAction} Assessment clock ${assessment.assessmentClock}. Verdict ${assessment.verdict}. Parent ${issue.key}.`,
         ),
       },
     },
@@ -79,10 +99,9 @@ export async function createRecommendedSubtask(input: {
     parentIssueId,
     issueId: created.id,
     issueKey: created.key,
-    caseId,
     verdict: assessment.verdict,
     idempotencyKey,
   };
-  await kvs.set(idempotencyKey, record);
+  await store.set(idempotencyKey, record);
   return { created: true, record };
 }
