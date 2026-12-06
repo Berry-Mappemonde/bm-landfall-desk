@@ -1,313 +1,139 @@
 import { describe, expect, it } from "vitest";
+import rawCases from "../src/data/landfall_cases.json";
+import rawVectors from "../src/data/evaluator_test_vectors.json";
 import { EMBEDDED_ASSESSMENT_CLOCK, landfallCases } from "../src/domain/cases";
 import {
+  DEFAULT_THRESHOLDS,
+  EARTH_RADIUS_KM,
   assessmentDate,
-  distanceKm,
+  evaluateHarbor,
   evaluateLandfall,
-  formatIsoDay,
+  formatGapKm,
 } from "../src/domain/evaluator";
-import type { EvidenceSource, GeoPosition, LandfallCase, ReasonCode } from "../src/domain/types";
+import type { EvaluatorInput, LandfallCase, ReasonCode, Verdict } from "../src/domain/types";
 
-const CLOCK = "2026-12-06";
-const NOW = assessmentDate(CLOCK);
+const vectors = rawVectors as {
+  vectors: Array<{
+    id: string;
+    input: EvaluatorInput;
+    expected: {
+      verdict: Verdict;
+      reasons: ReasonCode[];
+      gap_km_display: string | null;
+      age_days: number | null;
+      zone_match: boolean | null;
+    };
+  }>;
+};
 
-function daysBefore(isoDay: string, days: number): string {
-  const date = assessmentDate(isoDay);
-  date.setUTCDate(date.getUTCDate() - days);
-  return formatIsoDay(date);
-}
+const NOW = assessmentDate("2026-12-06");
 
-function source(overrides: Partial<EvidenceSource> = {}): EvidenceSource {
-  return {
-    id: "src",
-    role: "harbour_master",
-    title: "Official notice",
-    url: "https://example.test/notice",
-    publisher: "Test authority",
-    retrievedOn: CLOCK,
-    sourceDate: daysBefore(CLOCK, 10),
-    dateMethod: "fixture",
-    official: true,
-    zoneCode: "FR",
-    licence: "fixture",
-    statement: "fixture",
-    ...overrides,
-  };
-}
-
-function position(
-  role: GeoPosition["role"],
-  lat: number | null,
-  lon: number | null,
-  id: string = role,
-): GeoPosition {
-  return {
-    id,
-    role,
-    label: id,
-    lat,
-    lon,
-    sourceId: "src",
-    geocoderQuery: null,
-    geocoderScore: null,
-    geocoderType: null,
-  };
-}
-
-function landfall(overrides: Partial<LandfallCase> = {}): LandfallCase {
-  return {
-    id: "fixture",
-    name: "Fixture",
-    territory: "Fixture",
-    summary: "Fixture",
-    declaredZone: "FR",
-    officialRecordPresent: true,
-    recordValidated: true,
-    positions: [position("declared", 0, 0, "declared"), position("reference", 0, 0, "reference")],
-    sources: [source()],
-    unverified: [],
-    ...overrides,
-  };
-}
-
-function codes(result: ReturnType<typeof evaluateLandfall>): ReasonCode[] {
-  return result.reasons.map((reason) => reason.code);
-}
-
-function latitudeForGap(targetKm: number, side: "below" | "atLeast"): number {
-  const origin = { lat: 0, lon: 0 };
-  let low = 0;
-  let high = 1;
-  while (distanceKm(origin, { lat: high, lon: 0 }) < targetKm) {
-    high *= 2;
+function byId(id: string): LandfallCase {
+  const found = landfallCases.find((item) => item.id === id);
+  if (!found) {
+    throw new Error(`missing case ${id}`);
   }
-  for (let step = 0; step < 80; step += 1) {
-    const mid = (low + high) / 2;
-    if (distanceKm(origin, { lat: mid, lon: 0 }) < targetKm) {
-      low = mid;
-    } else {
-      high = mid;
-    }
-  }
-  if (side === "below") {
-    return low;
-  }
-  const atLeastKm = distanceKm(origin, { lat: high, lon: 0 });
-  return atLeastKm > targetKm ? high : high + 1e-8;
+  return found;
 }
 
-function withGap(targetKm: number, side: "below" | "atLeast"): LandfallCase {
-  return landfall({
-    positions: [
-      position("declared", 0, 0, "declared"),
-      position("reference", latitudeForGap(targetKm, side), 0, "reference"),
-    ],
-  });
-}
-
-describe("date rules", () => {
-  it("treats a source 179 days old as fresh", () => {
-    const result = evaluateLandfall(
-      landfall({ sources: [source({ sourceDate: daysBefore(CLOCK, 179) })] }),
-      NOW,
-    );
-    expect(result.verdict).toBe("ready");
-    expect(codes(result)).not.toContain("source_age_180_to_365_days");
-  });
-
-  it("holds a source exactly 180 days old for review", () => {
-    const result = evaluateLandfall(
-      landfall({ sources: [source({ sourceDate: daysBefore(CLOCK, 180) })] }),
-      NOW,
-    );
-    expect(result.verdict).toBe("needs_review");
-    expect(codes(result)).toContain("source_age_180_to_365_days");
-  });
-
-  it("holds a source exactly 365 days old for review", () => {
-    const result = evaluateLandfall(
-      landfall({ sources: [source({ sourceDate: daysBefore(CLOCK, 365) })] }),
-      NOW,
-    );
-    expect(result.verdict).toBe("needs_review");
-    expect(codes(result)).toContain("source_age_180_to_365_days");
-    expect(codes(result)).not.toContain("source_older_than_365_days");
-  });
-
-  it("blocks a source 366 days old", () => {
-    const result = evaluateLandfall(
-      landfall({ sources: [source({ sourceDate: daysBefore(CLOCK, 366) })] }),
-      NOW,
-    );
-    expect(result.verdict).toBe("blocked");
-    expect(codes(result)).toContain("source_older_than_365_days");
-  });
-
-  it("holds a future source date for review", () => {
-    const result = evaluateLandfall(
-      landfall({ sources: [source({ sourceDate: "2026-12-07" })] }),
-      NOW,
-    );
-    expect(result.verdict).toBe("needs_review");
-    expect(codes(result)).toContain("invalid_or_future_source_date");
-  });
-
-  it("holds a missing or impossible source date for review", () => {
-    for (const sourceDate of [null, "20/03/2019", "2026-02-31"]) {
-      const result = evaluateLandfall(landfall({ sources: [source({ sourceDate })] }), NOW);
-      expect(result.verdict).toBe("needs_review");
-      expect(codes(result)).toContain("invalid_or_future_source_date");
-    }
-  });
-
-  it("uses the injected clock rather than the wall clock", () => {
-    const freshOnRetrievalDay = landfall({
-      sources: [source({ sourceDate: "2026-11-25" })],
-    });
-    expect(evaluateLandfall(freshOnRetrievalDay, NOW).verdict).toBe("ready");
-    expect(evaluateLandfall(freshOnRetrievalDay, assessmentDate("2027-12-06")).verdict).toBe(
-      "blocked",
-    );
+describe("PICO vectors", () => {
+  it.each(vectors.vectors.map((vector) => [vector.id, vector] as const))("%s", (_id, vector) => {
+    const result = evaluateHarbor(vector.input);
+    expect(result.verdict).toBe(vector.expected.verdict);
+    expect(result.reasons).toEqual(vector.expected.reasons);
+    expect(result.gap_km_display).toBe(vector.expected.gap_km_display);
+    expect(result.age_days).toBe(vector.expected.age_days);
+    expect(result.zone_match).toBe(vector.expected.zone_match);
   });
 });
 
-describe("contradictions", () => {
-  it("blocks a jurisdiction code that disagrees with the call", () => {
-    const result = evaluateLandfall(
-      landfall({ sources: [source({ zoneCode: "GP" })] }),
-      NOW,
-    );
-    expect(result.verdict).toBe("blocked");
-    expect(codes(result)).toContain("zone_mismatch");
-  });
-
-  it("classifies the 1 km and 5 km gap boundaries", () => {
-    const justUnder1 = evaluateLandfall(withGap(1, "below"), NOW);
-    expect(justUnder1.gapKm).toBeLessThan(1);
-    expect(justUnder1.gapKm as number).toBeGreaterThan(0.999);
-    expect(justUnder1.verdict).toBe("ready");
-
-    const atLeast1 = evaluateLandfall(withGap(1, "atLeast"), NOW);
-    expect(atLeast1.gapKm).toBeGreaterThanOrEqual(1);
-    expect(atLeast1.gapKm as number).toBeLessThan(1.001);
-    expect(atLeast1.verdict).toBe("needs_review");
-    expect(codes(atLeast1)).toContain("gap_between_1_and_5km");
-
-    const atMost5 = evaluateLandfall(withGap(5, "below"), NOW);
-    expect(atMost5.gapKm).toBeLessThanOrEqual(5);
-    expect(atMost5.gapKm as number).toBeGreaterThan(4.999);
-    expect(atMost5.verdict).toBe("needs_review");
-    expect(codes(atMost5)).toContain("gap_between_1_and_5km");
-
-    const over5 = evaluateLandfall(withGap(5, "atLeast"), NOW);
-    expect(over5.gapKm).toBeGreaterThan(5);
-    expect(over5.verdict).toBe("blocked");
-    expect(codes(over5)).toContain("gap_over_5km");
-  });
-
-  it("lets a blocked rule outrank a review rule", () => {
-    const result = evaluateLandfall(
-      landfall({
-        sources: [source({ sourceDate: daysBefore(CLOCK, 400), zoneCode: "FR" })],
-        positions: [
-          position("declared", 0, 0, "declared"),
-          position("reference", latitudeForGap(2, "atLeast"), 0, "reference"),
-        ],
-      }),
-      NOW,
-    );
-    expect(result.verdict).toBe("blocked");
-    expect(codes(result)).toEqual(
-      expect.arrayContaining(["source_older_than_365_days", "gap_between_1_and_5km"]),
-    );
-    expect(result.recommendedAction).toContain("Do not validate");
-  });
-
-  it("holds a call with no official record", () => {
-    const result = evaluateLandfall(landfall({ officialRecordPresent: false }), NOW);
-    expect(result.verdict).toBe("needs_review");
-    expect(codes(result)).toContain("no_official_record");
-  });
-
-  it("holds a record that is not validated", () => {
-    const result = evaluateLandfall(landfall({ recordValidated: false }), NOW);
-    expect(result.verdict).toBe("needs_review");
-    expect(codes(result)).toContain("record_not_validated");
-  });
-
-  it("holds a position that has no official coordinates", () => {
-    const result = evaluateLandfall(
-      landfall({
-        positions: [position("declared", 0, 0, "declared"), position("reference", null, null, "quay")],
-      }),
-      NOW,
-    );
-    expect(result.verdict).toBe("needs_review");
-    expect(result.gapKm).toBeNull();
-    expect(codes(result)).toContain("no_official_record");
-  });
-});
-
-describe("embedded Berry-Mappemonde cases", () => {
-  it("uses the retrieval day as the embedded clock", () => {
+describe("embedded canonical cases", () => {
+  it("uses the bundle reference date, radius, and thresholds", () => {
     expect(EMBEDDED_ASSESSMENT_CLOCK).toBe("2026-12-06");
+    expect(rawCases.assessmentClock).toBe("2026-12-06");
+    expect(EARTH_RADIUS_KM).toBe(6371.0);
+    expect(rawCases.earthRadiusKm).toBe(6371.0);
+    expect(rawCases.thresholds).toEqual(DEFAULT_THRESHOLDS);
+    expect(rawCases.provenance.commit).toBe("baf880025ddf81bd8c8c83c91b6f80c56c29169d");
+    expect(rawCases.provenance.path).toBe("shared/harbor_spatial_bundle.json");
+    expect(rawCases.provenance.sha256).toBe(
+      "9caba6191ede37adebf79b32d6de16cf7ed8b54f6094b807b0101ee12db38321",
+    );
+    expect(rawCases.provenance.vectorsPath).toBe("shared/evaluator_test_vectors.json");
   });
 
-  it("marks Ajaccio ready on the retrieval day", () => {
-    const ajaccio = landfallCases.find((item) => item.id === "ajaccio");
-    expect(ajaccio).toBeDefined();
-    const result = evaluateLandfall(ajaccio as LandfallCase, NOW);
-    expect(result.verdict).toBe("ready");
+  it("marks Ajaccio READY at 0.8 km and 102 days", () => {
+    const ajaccio = byId("ajaccio");
+    expect(ajaccio.route_stop).toMatchObject({ lat: 41.9192, lon: 8.7386, source: "NAVIGUIDE route_2027" });
+    expect(ajaccio.primary_record.id).toBe("6f5fe17a-0790-433a-bf93-ccf1caa83212");
+    expect(ajaccio.primary_record).toMatchObject({
+      lat: 41.9263991,
+      lon: 8.7376029,
+      extracted_at: "2026-08-26T11:14:21Z",
+      validated: true,
+      mrgid: 5677,
+    });
+    expect(ajaccio.stop_zone.mrgid).toBe(5677);
+    expect(ajaccio.build_check.gap_km_unrounded).toBe(0.804743);
+
+    const result = evaluateLandfall(ajaccio, NOW);
+    expect(result.verdict).toBe("READY");
     expect(result.reasons).toEqual([]);
-    expect(result.gapKm).not.toBeNull();
-    expect(result.gapKm as number).toBeLessThan(1);
-    expect(result.gapKm as number).toBeGreaterThan(0);
+    expect(result.gapKmDisplay).toBe("0.8");
+    expect(result.ageDays).toBe(102);
+    expect(result.zoneMatch).toBe(true);
+    expect(Math.round((result.gapKm as number) * 1e6) / 1e6).toBe(0.804743);
+    expect(formatGapKm(result.gapKm as number)).toBe("0.8");
     expect(result.recommendedAction).toContain("human validation");
   });
 
-  it("blocks Marigot on the retrieval day", () => {
-    const marigot = landfallCases.find((item) => item.id === "marigot");
-    expect(marigot).toBeDefined();
-    const result = evaluateLandfall(marigot as LandfallCase, NOW);
-    expect(result.verdict).toBe("blocked");
-    expect(codes(result)).toContain("source_older_than_365_days");
-    expect(codes(result)).toContain("zone_mismatch");
-    expect(codes(result)).toContain("gap_between_1_and_5km");
-    expect(codes(result)).toContain("no_official_record");
-    expect(codes(result)).toContain("invalid_or_future_source_date");
-    expect(codes(result)).toContain("source_age_180_to_365_days");
-    expect(result.gapKm).not.toBeNull();
-    expect(result.gapKm as number).toBeGreaterThan(1);
-    expect(result.gapKm as number).toBeLessThanOrEqual(5);
-    expect(result.recommendedAction).toContain("Do not validate");
-    const stale = result.reasons.find((reason) => reason.code === "source_older_than_365_days");
-    expect(stale?.sourceId).toBe("douane-sxm-regime-2019");
-    const mismatch = result.reasons.find((reason) => reason.code === "zone_mismatch");
-    expect(mismatch?.sourceId).toBe("port-marigot-clearances");
+  it("does not let the hidden unvalidated Ajaccio record change the verdict", () => {
+    const ajaccio = byId("ajaccio");
+    expect(ajaccio.hidden_records).toHaveLength(1);
+    expect(ajaccio.hidden_records[0]?.validated).toBe(false);
+    expect(ajaccio.hidden_records[0]?.mrgid).not.toBe(ajaccio.stop_zone.mrgid);
+    const result = evaluateLandfall(ajaccio, NOW);
+    expect(result.verdict).toBe("READY");
+    expect(result.reasons).toEqual([]);
   });
 
-  it("does not treat the Aspretto tide gauge as the commercial quay", () => {
-    const aspretto = { lat: 41.92279816, lon: 8.76284981 };
-    const gareMaritime = { lat: 41.921404, lon: 8.739357 };
-    const separation = distanceKm(aspretto, gareMaritime);
-    expect(separation).toBeGreaterThan(1);
-    expect(separation).toBeLessThanOrEqual(5);
-    const mixed = landfall({
-      id: "ajaccio-aspretto-mix",
-      positions: [
-        position("declared", gareMaritime.lat, gareMaritime.lon, "gare-maritime"),
-        position("reference", aspretto.lat, aspretto.lon, "aspretto"),
-      ],
+  it("marks Marigot BLOCKED at 12.9 km and 102 days, including the EEZ conflict", () => {
+    const marigot = byId("marigot");
+    expect(marigot.route_stop).toMatchObject({
+      lat: 18.0829,
+      lon: -63.0922,
+      name: "Marigot (Saint-Martin)",
+      source: "NAVIGUIDE route_2027",
     });
-    const result = evaluateLandfall(mixed, NOW);
-    expect(result.verdict).toBe("needs_review");
-    expect(codes(result)).toEqual(["gap_between_1_and_5km"]);
+    expect(marigot.primary_record).toMatchObject({
+      id: "290f4bbc-dfc2-4b0c-b7e3-7eb40b524467",
+      name: "Road Bay",
+      lat: 18.1993278,
+      lon: -63.0948151,
+      extracted_at: "2026-08-26T10:43:01Z",
+      validated: true,
+      mrgid: 8412,
+    });
+    expect(marigot.stop_zone.mrgid).toBe(8495);
+    expect(marigot.build_check.gap_km_unrounded).toBe(12.949129);
+
+    const result = evaluateLandfall(marigot, NOW);
+    expect(result.verdict).toBe("BLOCKED");
+    expect(result.reasons.map((reason) => reason.code)).toEqual(["ZONE_MISMATCH", "GAP_OVER_LIMIT"]);
+    expect(result.gapKmDisplay).toBe("12.9");
+    expect(result.ageDays).toBe(102);
+    expect(result.zoneMatch).toBe(false);
+    expect(Math.round((result.gapKm as number) * 1e6) / 1e6).toBe(12.949129);
+    expect(formatGapKm(result.gapKm as number)).toBe("12.9");
+    expect(result.recommendedAction).toContain("Do not validate");
+    expect(result.reasons[0]?.detail).toContain("8495");
+    expect(result.reasons[0]?.detail).toContain("8412");
   });
 
-  it("blocks Ajaccio once its sources age past 365 days", () => {
-    const ajaccio = landfallCases.find((item) => item.id === "ajaccio") as LandfallCase;
-    const later = evaluateLandfall(ajaccio, assessmentDate("2027-12-06"));
-    expect(later.verdict).toBe("blocked");
-    expect(codes(later)).toContain("source_older_than_365_days");
+  it("blocks Ajaccio once the same record is older than 365 days", () => {
+    const later = evaluateLandfall(byId("ajaccio"), assessmentDate("2027-12-06"));
+    expect(later.verdict).toBe("BLOCKED");
+    expect(later.reasons.map((reason) => reason.code)).toEqual(["SOURCE_EXPIRED"]);
+    expect(later.gapKmDisplay).toBe("0.8");
   });
 });

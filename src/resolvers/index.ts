@@ -1,5 +1,6 @@
 import Resolver from "@forge/resolver";
 import { createRecommendedSubtask } from "../actions";
+import raw from "../data/landfall_cases.json";
 import { EMBEDDED_ASSESSMENT_CLOCK, evaluateEmbeddedCases } from "../domain/cases";
 
 const resolver = new Resolver();
@@ -7,6 +8,7 @@ const resolver = new Resolver();
 resolver.define("getAssessments", () => ({
   assessmentClock: EMBEDDED_ASSESSMENT_CLOCK,
   assessments: evaluateEmbeddedCases(),
+  supplementaryContext: raw.supplementaryContext,
 }));
 
 resolver.define("createSubtask", async (request: { payload?: { caseId?: string; parentIssueId?: string } }) => {

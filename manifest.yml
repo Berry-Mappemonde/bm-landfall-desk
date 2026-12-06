@@ -14,7 +14,7 @@ modules:
       function: assess-landfall
       actionVerb: GET
       description: >
-        Read-only. Returns the deterministic ready, needs_review, or blocked verdict
+        Read-only. Returns the deterministic READY, NEEDS_REVIEW, or BLOCKED verdict
         for one embedded landfall case. Does not create or update Jira issues.
       inputs:
         caseId:

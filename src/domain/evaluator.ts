@@ -1,45 +1,68 @@
+import catalogue from "../data/landfall_cases.json";
 import type {
   Assessment,
   AssessmentSource,
-  GeoPosition,
+  Evaluation,
+  EvaluatorInput,
   LandfallCase,
   Reason,
+  ReasonCode,
   Verdict,
 } from "./types";
 
-/** Mean Earth radius (IUGG), kilometres. */
-const EARTH_RADIUS_KM = 6371.0088;
+/** Same radius as bm-harbor-spatial (`earth_radius_km` in the bundle). */
+export const EARTH_RADIUS_KM = 6371.0;
 
-export const RULES = {
-  blockedGapKmExclusive: 5,
-  reviewGapKmMinInclusive: 1,
-  reviewGapKmMaxInclusive: 5,
-  blockedAgeDaysExclusive: 365,
-  reviewAgeMinInclusive: 180,
-  reviewAgeMaxInclusive: 365,
+export const DEFAULT_THRESHOLDS = {
+  review_gap_km: 1,
+  block_gap_km: 5,
+  review_age_days: 180,
+  block_age_days: 365,
 } as const;
 
-export function distanceKm(
+export const REASON_ORDER: ReasonCode[] = [
+  "ZONE_MISMATCH",
+  "GAP_OVER_LIMIT",
+  "SOURCE_EXPIRED",
+  "NOT_VALIDATED",
+  "GAP_REVIEW",
+  "SOURCE_AGING",
+  "NO_OFFICIAL_RECORD",
+  "SOURCE_DATE_INVALID",
+];
+
+const BLOCKING = new Set<ReasonCode>(["ZONE_MISMATCH", "GAP_OVER_LIMIT", "SOURCE_EXPIRED"]);
+
+const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+const DAY_MS = 86_400_000;
+
+export function haversineKm(
   a: { lat: number; lon: number },
   b: { lat: number; lon: number },
 ): number {
-  const toRad = (degrees: number) => (degrees * Math.PI) / 180;
-  const dLat = toRad(b.lat - a.lat);
-  const dLon = toRad(b.lon - a.lon);
-  const lat1 = toRad(a.lat);
-  const lat2 = toRad(b.lat);
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
-  return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(h)));
+  const rad = Math.PI / 180;
+  const la1 = a.lat * rad;
+  const la2 = b.lat * rad;
+  const dla = la2 - la1;
+  const dlo = (b.lon - a.lon) * rad;
+  const h = Math.sin(dla / 2) ** 2 + Math.cos(la1) * Math.cos(la2) * Math.sin(dlo / 2) ** 2;
+  return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(h));
+}
+
+/** Half-up to 0.1 km for a non-negative gap. Same expression as the PICO evaluator. */
+export function formatGapKm(gap: number): string {
+  return (Math.round(gap * 10) / 10).toFixed(1);
 }
 
 export function assessmentDate(isoDay: string): Date {
-  const day = parseIsoDay(isoDay);
-  if (day === null) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDay)) {
     throw new Error(`assessment clock is not a calendar day: ${isoDay}`);
   }
-  return new Date(day * 86_400_000);
+  const parsed = Date.parse(`${isoDay}T00:00:00Z`);
+  if (!Number.isFinite(parsed)) {
+    throw new Error(`assessment clock is not a calendar day: ${isoDay}`);
+  }
+  return new Date(parsed);
 }
 
 export function formatIsoDay(now: Date): string {
@@ -49,257 +72,212 @@ export function formatIsoDay(now: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+function utcDay(ms: number): number {
+  return Math.floor(ms / DAY_MS);
+}
+
+/** Whole UTC calendar days from the UTC date of extractedAt to referenceDate (YYYY-MM-DD). */
+export function ageDays(extractedAt: string, referenceDate: string): number | null {
+  if (!ISO_UTC.test(extractedAt) || !/^\d{4}-\d{2}-\d{2}$/.test(referenceDate)) {
+    return null;
+  }
+  const extracted = Date.parse(extractedAt);
+  const reference = Date.parse(`${referenceDate}T00:00:00Z`);
+  if (!Number.isFinite(extracted) || !Number.isFinite(reference)) {
+    return null;
+  }
+  return utcDay(reference) - utcDay(extracted);
+}
+
 /**
- * Deterministic landfall assessment.
- * `now` is injected so date rules do not depend on the wall clock.
- * Comparisons use UTC calendar days.
+ * PICO harbour evaluation.
+ * Gap and age are compared unrounded. A supplied `gap_km` replaces the haversine.
+ * No official record skips gap, age, and zone checks.
  */
-export function evaluateLandfall(landfall: LandfallCase, now: Date): Assessment {
-  const clock = formatIsoDay(now);
-  const nowDay = parseIsoDay(clock);
-  if (nowDay === null) {
-    throw new Error(`assessment clock is not a calendar day: ${clock}`);
-  }
-
-  const reasons: Reason[] = [];
-
-  if (!landfall.officialRecordPresent || !landfall.sources.some((source) => source.official)) {
-    reasons.push({
-      severity: "needs_review",
-      code: "no_official_record",
-      detail: "No official record is present for this landfall.",
-    });
-  }
-
-  if (!landfall.recordValidated) {
-    reasons.push({
-      severity: "needs_review",
-      code: "record_not_validated",
-      detail: "The record is not marked validated.",
-    });
-  }
-
-  for (const source of landfall.sources) {
-    if (source.zoneCode !== null && source.zoneCode !== landfall.declaredZone) {
-      reasons.push({
-        severity: "blocked",
-        code: "zone_mismatch",
-        sourceId: source.id,
-        detail: `${source.id} assigns zone ${source.zoneCode}; the call is declared as ${landfall.declaredZone}.`,
-      });
-    }
-
-    const sourceDay = source.sourceDate === null ? null : parseIsoDay(source.sourceDate);
-    if (source.sourceDate === null || sourceDay === null) {
-      reasons.push({
-        severity: "needs_review",
-        code: "invalid_or_future_source_date",
-        sourceId: source.id,
-        detail: `${source.id} has no usable source date (${source.sourceDate === null ? "missing" : source.sourceDate}).`,
-      });
-      continue;
-    }
-
-    const ageDays = nowDay - sourceDay;
-    if (ageDays < 0) {
-      reasons.push({
-        severity: "needs_review",
-        code: "invalid_or_future_source_date",
-        sourceId: source.id,
-        detail: `${source.id} is dated ${source.sourceDate}, which is after the assessment clock ${clock}.`,
-      });
-    } else if (ageDays > RULES.blockedAgeDaysExclusive) {
-      reasons.push({
-        severity: "blocked",
-        code: "source_older_than_365_days",
-        sourceId: source.id,
-        detail: `${source.id} is ${ageDays} days old on ${clock} (source date ${source.sourceDate}).`,
-      });
-    } else if (
-      ageDays >= RULES.reviewAgeMinInclusive &&
-      ageDays <= RULES.reviewAgeMaxInclusive
-    ) {
-      reasons.push({
-        severity: "needs_review",
-        code: "source_age_180_to_365_days",
-        sourceId: source.id,
-        detail: `${source.id} is ${ageDays} days old on ${clock} (source date ${source.sourceDate}).`,
-      });
-    }
-  }
-
-  const gap = widestGap(landfall.positions);
-  for (const position of landfall.positions) {
-    if (position.lat === null || position.lon === null) {
-      reasons.push({
-        severity: "needs_review",
-        code: "no_official_record",
-        sourceId: position.sourceId,
-        detail: `No official coordinates for ${position.label}.`,
-      });
-    }
-  }
-
-  if (gap) {
-    const shown = gap.km.toFixed(3);
-    if (gap.km > RULES.blockedGapKmExclusive) {
-      reasons.push({
-        severity: "blocked",
-        code: "gap_over_5km",
-        detail: `Gap is ${shown} km between "${gap.declared.label}" and "${gap.reference.label}".`,
-      });
-    } else if (
-      gap.km >= RULES.reviewGapKmMinInclusive &&
-      gap.km <= RULES.reviewGapKmMaxInclusive
-    ) {
-      reasons.push({
-        severity: "needs_review",
-        code: "gap_between_1_and_5km",
-        detail: `Gap is ${shown} km between "${gap.declared.label}" and "${gap.reference.label}".`,
-      });
-    }
-  }
-
-  reasons.sort(compareReasons);
-  const verdict = verdictFrom(reasons);
-
-  const sources: AssessmentSource[] = landfall.sources.map((source) => {
-    const sourceDay = source.sourceDate === null ? null : parseIsoDay(source.sourceDate);
+export function evaluateHarbor(input: EvaluatorInput): Evaluation {
+  const record = input.primary_record;
+  if (!record) {
     return {
-      id: source.id,
-      role: source.role,
-      title: source.title,
-      url: source.url,
-      sourceDate: source.sourceDate,
-      retrievedOn: source.retrievedOn,
-      ageDays: sourceDay === null ? null : nowDay - sourceDay,
-      zoneCode: source.zoneCode,
+      verdict: "NEEDS_REVIEW",
+      reasons: ["NO_OFFICIAL_RECORD"],
+      gap_km: null,
+      gap_km_display: null,
+      age_days: null,
+      zone_match: null,
     };
+  }
+
+  const hit = new Set<ReasonCode>();
+  const zoneMatch = input.stop_zone_mrgid !== null && input.stop_zone_mrgid === record.mrgid;
+  if (!zoneMatch) {
+    hit.add("ZONE_MISMATCH");
+  }
+
+  const gap = typeof input.gap_km === "number" ? input.gap_km : haversineKm(input.route_stop, record);
+  if (gap > input.thresholds.block_gap_km) {
+    hit.add("GAP_OVER_LIMIT");
+  } else if (gap >= input.thresholds.review_gap_km) {
+    hit.add("GAP_REVIEW");
+  }
+
+  const age = ageDays(record.extracted_at, input.reference_date);
+  if (age === null || age < 0) {
+    hit.add("SOURCE_DATE_INVALID");
+  } else if (age > input.thresholds.block_age_days) {
+    hit.add("SOURCE_EXPIRED");
+  } else if (age >= input.thresholds.review_age_days) {
+    hit.add("SOURCE_AGING");
+  }
+
+  if (!record.validated) {
+    hit.add("NOT_VALIDATED");
+  }
+
+  const reasons = REASON_ORDER.filter((code) => hit.has(code));
+  const verdict: Verdict = reasons.some((code) => BLOCKING.has(code))
+    ? "BLOCKED"
+    : reasons.length
+      ? "NEEDS_REVIEW"
+      : "READY";
+  return {
+    verdict,
+    reasons,
+    gap_km: gap,
+    gap_km_display: formatGapKm(gap),
+    age_days: age,
+    zone_match: zoneMatch,
+  };
+}
+
+/** Evaluates one embedded escale. Hidden records and the uncertainty profile are ignored. */
+export function evaluateLandfall(landfall: LandfallCase, now: Date): Assessment {
+  const assessmentClock = formatIsoDay(now);
+  const evaluation = evaluateHarbor({
+    reference_date: assessmentClock,
+    thresholds: { ...DEFAULT_THRESHOLDS },
+    route_stop: landfall.route_stop,
+    stop_zone_mrgid: landfall.stop_zone.mrgid,
+    primary_record: {
+      lon: landfall.primary_record.lon,
+      lat: landfall.primary_record.lat,
+      validated: landfall.primary_record.validated,
+      mrgid: landfall.primary_record.mrgid,
+      extracted_at: landfall.primary_record.extracted_at,
+    },
   });
+
+  const reasons: Reason[] = evaluation.reasons.map((code) => ({
+    code,
+    detail: reasonDetail(code, landfall, evaluation, assessmentClock),
+  }));
 
   return {
     caseId: landfall.id,
     name: landfall.name,
-    territory: landfall.territory,
-    verdict,
-    assessmentClock: clock,
-    gapKm: gap ? gap.km : null,
-    declaredZone: landfall.declaredZone,
+    verdict: evaluation.verdict,
+    assessmentClock,
+    gapKm: evaluation.gap_km,
+    gapKmDisplay: evaluation.gap_km_display,
+    ageDays: evaluation.age_days,
+    zoneMatch: evaluation.zone_match,
+    stopZoneMrgid: landfall.stop_zone.mrgid,
+    recordMrgid: landfall.primary_record.mrgid,
     reasons,
-    recommendedAction: recommendedAction(verdict, reasons),
-    sources,
-    unverified: landfall.unverified,
+    recommendedAction: recommendedAction(evaluation.verdict, evaluation.reasons),
+    sources: caseSources(landfall),
   };
 }
 
-function widestGap(positions: GeoPosition[]): {
-  km: number;
-  declared: GeoPosition;
-  reference: GeoPosition;
-} | null {
-  const declared = positions.filter(
-    (position) => position.role === "declared" && position.lat !== null && position.lon !== null,
-  );
-  const reference = positions.filter(
-    (position) => position.role === "reference" && position.lat !== null && position.lon !== null,
-  );
-  let best: { km: number; declared: GeoPosition; reference: GeoPosition } | null = null;
-  for (const left of declared) {
-    for (const right of reference) {
-      const km = distanceKm(
-        { lat: left.lat as number, lon: left.lon as number },
-        { lat: right.lat as number, lon: right.lon as number },
-      );
-      if (!best || km > best.km) {
-        best = { km, declared: left, reference: right };
-      }
-    }
+function reasonDetail(
+  code: ReasonCode,
+  landfall: LandfallCase,
+  evaluation: Evaluation,
+  assessmentClock: string,
+): string {
+  const record = landfall.primary_record;
+  switch (code) {
+    case "ZONE_MISMATCH":
+      return `Stop zone MRGID ${landfall.stop_zone.mrgid} (${landfall.stop_zone.geoname}) does not equal record MRGID ${record.mrgid} (${record.zone.geoname}).`;
+    case "GAP_OVER_LIMIT":
+      return `Unrounded gap is ${evaluation.gap_km} km between ${landfall.route_stop.name} and ${record.name}, shown as ${evaluation.gap_km_display} km, which is over 5 km.`;
+    case "SOURCE_EXPIRED":
+      return `${record.id} extracted_at ${record.extracted_at} is ${evaluation.age_days} days before ${assessmentClock}.`;
+    case "NOT_VALIDATED":
+      return `${record.id} is not validated.`;
+    case "GAP_REVIEW":
+      return `Unrounded gap is ${evaluation.gap_km} km between ${landfall.route_stop.name} and ${record.name}, shown as ${evaluation.gap_km_display} km, which is from 1 km through 5 km.`;
+    case "SOURCE_AGING":
+      return `${record.id} extracted_at ${record.extracted_at} is ${evaluation.age_days} days before ${assessmentClock}.`;
+    case "NO_OFFICIAL_RECORD":
+      return "No primary official record is present.";
+    case "SOURCE_DATE_INVALID":
+      return `${record.id} extracted_at ${record.extracted_at} is not a usable instant on or before ${assessmentClock}.`;
+    default:
+      return code;
   }
-  return best;
 }
 
-function verdictFrom(reasons: Reason[]): Verdict {
-  if (reasons.some((reason) => reason.severity === "blocked")) {
-    return "blocked";
+function recommendedAction(verdict: Verdict, reasons: ReasonCode[]): string {
+  if (verdict === "READY") {
+    return "Offer this landfall for human validation. The stop and the validated record share an EEZ, the unrounded gap is under 1 km, and the record is fresher than 180 days.";
   }
-  if (reasons.length > 0) {
-    return "needs_review";
-  }
-  return "ready";
-}
-
-function recommendedAction(verdict: Verdict, reasons: Reason[]): string {
-  const codes = new Set(reasons.map((reason) => reason.code));
   const sentences: string[] = [];
-  if (verdict === "ready") {
-    return "Offer this landfall for human validation. Official evidence is concordant, the positions are under 1 km apart, and every source date is fresher than 180 days.";
+  if (reasons.includes("ZONE_MISMATCH")) {
+    sentences.push("Do not validate while the stop EEZ and the record EEZ differ.");
   }
-  if (codes.has("zone_mismatch")) {
-    sentences.push(
-      "Do not validate while jurisdiction codes disagree. Obtain a current official statement of the call's zone.",
-    );
+  if (reasons.includes("GAP_OVER_LIMIT")) {
+    sentences.push("Do not validate while the route stop and the official record are more than 5 km apart.");
   }
-  if (codes.has("gap_over_5km")) {
-    sentences.push(
-      "Do not validate while the declared position and an official reference are more than 5 km apart. Resolve which place is the call.",
-    );
+  if (reasons.includes("SOURCE_EXPIRED")) {
+    sentences.push("Do not validate while the record is older than 365 days. Replace it and re-run the assessment.");
   }
-  if (codes.has("source_older_than_365_days")) {
-    sentences.push(
-      "Do not validate while a source is older than 365 days. Replace that document and re-run the assessment.",
-    );
-  }
-  if (verdict === "needs_review") {
+  if (verdict === "NEEDS_REVIEW") {
     sentences.push("Hold for human review before validation.");
   }
-  if (codes.has("no_official_record")) {
-    sentences.push("An official record or an official coordinate is missing.");
-  }
-  if (codes.has("gap_between_1_and_5km")) {
-    sentences.push("Positions agree only to between 1 and 5 km. Confirm they are the same place.");
-  }
-  if (codes.has("source_age_180_to_365_days")) {
-    sentences.push("At least one source is 180 to 365 days old. Check whether a newer official edition exists.");
-  }
-  if (codes.has("record_not_validated")) {
+  if (reasons.includes("NOT_VALIDATED")) {
     sentences.push("The record is not marked validated.");
   }
-  if (codes.has("invalid_or_future_source_date")) {
-    sentences.push("A source date is missing, invalid, or in the future. Do not treat that source as fresh.");
+  if (reasons.includes("GAP_REVIEW")) {
+    sentences.push("The unrounded gap is between 1 and 5 km. Confirm both positions are the same call.");
+  }
+  if (reasons.includes("SOURCE_AGING")) {
+    sentences.push("The record is 180 to 365 days old. Check whether a newer official extract exists.");
+  }
+  if (reasons.includes("NO_OFFICIAL_RECORD")) {
+    sentences.push("No official record is present.");
+  }
+  if (reasons.includes("SOURCE_DATE_INVALID")) {
+    sentences.push("The record date is missing, unparsable, or after the reference date.");
   }
   return sentences.join(" ");
 }
 
-function compareReasons(a: Reason, b: Reason): number {
-  const severity = Number(b.severity === "blocked") - Number(a.severity === "blocked");
-  if (severity !== 0) {
-    return severity;
-  }
-  if (a.code !== b.code) {
-    return a.code < b.code ? -1 : 1;
-  }
-  return (a.sourceId ?? "").localeCompare(b.sourceId ?? "");
+function catalogueRepo(id: string): string {
+  const source = catalogue.sources.find((item) => item.id === id);
+  return source?.repo ?? "";
 }
 
-function parseIsoDay(value: string): number | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) {
-    return null;
-  }
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (month < 1 || month > 12 || day < 1 || day > 31) {
-    return null;
-  }
-  const utc = Date.UTC(year, month - 1, day);
-  const parsed = new Date(utc);
-  if (
-    parsed.getUTCFullYear() !== year ||
-    parsed.getUTCMonth() !== month - 1 ||
-    parsed.getUTCDate() !== day
-  ) {
-    return null;
-  }
-  return Math.floor(utc / 86_400_000);
+function caseSources(landfall: LandfallCase): AssessmentSource[] {
+  const record = landfall.primary_record;
+  const recordUrl = record.source_urls[0] ?? catalogueRepo("bi-port-records");
+  return [
+    {
+      id: "naviguide-route",
+      title: `${landfall.route_stop.name} — ${landfall.route_stop.source}`,
+      url: catalogueRepo("naviguide-route"),
+      detail: `lat ${landfall.route_stop.lat}, lon ${landfall.route_stop.lon}`,
+    },
+    {
+      id: record.id,
+      title: `${record.name} — ${record.source}`,
+      url: recordUrl,
+      detail: `id ${record.id}; lat ${record.lat}, lon ${record.lon}; extracted_at ${record.extracted_at}; validated ${record.validated}; MRGID ${record.mrgid} ${record.zone.geoname}`,
+    },
+    {
+      id: "marine-regions-eez-v12",
+      title: `Stop zone ${landfall.stop_zone.geoname}`,
+      url: catalogueRepo("marine-regions-eez-v12"),
+      detail: `MRGID ${landfall.stop_zone.mrgid}; match_method ${landfall.stop_zone.match_method}; boundary_distance_deg ${landfall.stop_zone.boundary_distance_deg}`,
+    },
+  ];
 }

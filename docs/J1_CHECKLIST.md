@@ -68,7 +68,7 @@ Remplacer `LAND` par la clé réelle. Confirmer les drapeaux avec `forge invoke 
 
 ## 7. Contrôle
 
-1. Ouvrir chacune des deux demandes créées. Le panneau **Landfall Desk** doit afficher Ajaccio en `ready` et Marigot en `blocked`, avec l'horloge `2026-12-06`.
+1. Ouvrir chacune des deux demandes créées. Le panneau **Landfall Desk** doit afficher Ajaccio en `READY` (0,8 km, 102 jours) et Marigot en `BLOCKED` (12,9 km, 102 jours, conflit de ZEE), avec l'horloge `2026-12-06`.
 2. Sur la demande Marigot, le bouton de sous-tâche crée une sous-tâche au nom de l'utilisateur courant. Un second clic ne doit pas en créer une autre (clé KVS `bm.landfall.subtask.<id>.<caseId>`).
 3. Dans Rovo, demander à l'agent Landfall Desk d'évaluer Ajaccio, puis Marigot. L'action `assess-landfall` est en lecture seule : elle ne crée pas d'incident.
 

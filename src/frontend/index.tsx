@@ -16,6 +16,7 @@ import type { Assessment, Verdict } from "../domain/types";
 interface AssessmentsResponse {
   assessmentClock: string;
   assessments: Assessment[];
+  supplementaryContext?: { role: string; items: Array<{ title: string; url: string }> };
 }
 
 interface SubtaskResponse {
@@ -97,11 +98,13 @@ const App = () => {
           <Lozenge appearance={lozengeAppearance(assessment.verdict)}>{assessment.verdict}</Lozenge>
           <Text>{assessment.recommendedAction}</Text>
           <Text>
-            Zone {assessment.declaredZone}. Gap{" "}
-            {assessment.gapKm === null ? "not computed" : `${assessment.gapKm.toFixed(3)} km`}.
+            Gap {assessment.gapKmDisplay === null ? "not computed" : `${assessment.gapKmDisplay} km`}.
+            Age {assessment.ageDays === null ? "not computed" : `${assessment.ageDays} days`}. Stop
+            MRGID {assessment.stopZoneMrgid}
+            {assessment.recordMrgid === null ? "" : `, record MRGID ${assessment.recordMrgid}`}.
           </Text>
-          {assessment.reasons.map((reason, index) => (
-            <Text key={`${reason.code}-${reason.sourceId ?? index}`}>
+          {assessment.reasons.map((reason) => (
+            <Text key={reason.code}>
               {reason.code}: {reason.detail}
             </Text>
           ))}
@@ -109,9 +112,6 @@ const App = () => {
             <Link key={source.id} href={source.url}>
               {source.title}
             </Link>
-          ))}
-          {assessment.unverified.map((item) => (
-            <Text key={item}>{item}</Text>
           ))}
           <Button
             appearance="primary"
@@ -122,6 +122,17 @@ const App = () => {
           </Button>
         </Stack>
       ))}
+      {data?.supplementaryContext ? (
+        <Stack space="space.100">
+          <Heading size="small">Supplementary context</Heading>
+          <Text>{data.supplementaryContext.role}</Text>
+          {data.supplementaryContext.items.map((item) => (
+            <Link key={item.url} href={item.url}>
+              {item.title}
+            </Link>
+          ))}
+        </Stack>
+      ) : null}
       {notice ? (
         <SectionMessage appearance="warning" title="Subtask">
           <Text>{notice}</Text>
@@ -132,10 +143,10 @@ const App = () => {
 };
 
 function lozengeAppearance(verdict: Verdict): "success" | "inprogress" | "removed" {
-  if (verdict === "ready") {
+  if (verdict === "READY") {
     return "success";
   }
-  if (verdict === "needs_review") {
+  if (verdict === "NEEDS_REVIEW") {
     return "inprogress";
   }
   return "removed";

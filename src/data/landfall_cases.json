@@ -1,310 +1,275 @@
 {
+  "schema": "bm-landfall-desk/cases@2",
   "assessmentClock": "2026-12-06",
-  "retrievalNote": "Every URL below was read on 2026-12-06. The app does not call these URLs. The assessment clock is this retrieval day so the demo verdicts stay fixed.",
-  "cases": [
+  "earthRadiusKm": 6371.0,
+  "thresholds": {
+    "block_age_days": 365,
+    "block_gap_km": 5,
+    "review_age_days": 180,
+    "review_gap_km": 1
+  },
+  "provenance": {
+    "repository": "Berry-Mappemonde/bm-harbor-spatial",
+    "ref": "main",
+    "commit": "baf880025ddf81bd8c8c83c91b6f80c56c29169d",
+    "path": "shared/harbor_spatial_bundle.json",
+    "sha256": "9caba6191ede37adebf79b32d6de16cf7ed8b54f6094b807b0101ee12db38321",
+    "bundleSchema": "bm-harbor-spatial/bundle@1",
+    "bundleVersion": "1.0.0",
+    "vectorsPath": "shared/evaluator_test_vectors.json",
+    "note": "Case inputs are the escales copied from that file, without harbour_view. The upstream repository was not modified. build_check.gap_km_unrounded is the haversine rounded to 6 decimal places. The evaluator compares the full unrounded haversine (Earth radius 6371.0 km) and shows it to 0.1 km, half-up.",
+    "routeName": "NAVIGUIDE 2027, La Rochelle to Marigot"
+  },
+  "rules": {
+    "blocking_reasons": [
+      "ZONE_MISMATCH",
+      "GAP_OVER_LIMIT",
+      "SOURCE_EXPIRED"
+    ],
+    "provenance": "Rules rebuilt from the public Blue Intelligence logic (Berry-Mappemonde/blue-intelligence-936da9fb: port record fields validated / mrgid / extracted_at, ClearanceSection.jsx official-source and hidden-count rules) and confirmed by the BM maintainer. Blue-Intelligence-V3 is private and was NOT accessed.",
+    "reason_labels": {
+      "GAP_OVER_LIMIT": "Gap over 5 km",
+      "GAP_REVIEW": "Gap between 1 and 5 km",
+      "NOT_VALIDATED": "Record not validated",
+      "NO_OFFICIAL_RECORD": "No official record",
+      "SOURCE_AGING": "Source 180 to 365 days old",
+      "SOURCE_DATE_INVALID": "Source date invalid or in the future",
+      "SOURCE_EXPIRED": "Source older than 365 days",
+      "ZONE_MISMATCH": "Zone mismatch"
+    },
+    "reason_order": [
+      "ZONE_MISMATCH",
+      "GAP_OVER_LIMIT",
+      "SOURCE_EXPIRED",
+      "NOT_VALIDATED",
+      "GAP_REVIEW",
+      "SOURCE_AGING",
+      "NO_OFFICIAL_RECORD",
+      "SOURCE_DATE_INVALID"
+    ],
+    "text": [
+      "Evaluated against reference_date, never the device clock.",
+      "Gap = haversine distance between the NAVIGUIDE route stop and the primary official record, Earth radius 6371.0 km, compared unrounded, displayed to 0.1 km.",
+      "Source age = whole UTC calendar days from the UTC date of extracted_at to reference_date.",
+      "BLOCKED if stop EEZ MRGID differs from record EEZ MRGID (ZONE_MISMATCH), or gap > block_gap_km (GAP_OVER_LIMIT), or age > block_age_days (SOURCE_EXPIRED).",
+      "NEEDS_REVIEW (if not BLOCKED) if record not validated (NOT_VALIDATED), or review_gap_km <= gap <= block_gap_km (GAP_REVIEW), or review_age_days <= age <= block_age_days (SOURCE_AGING), or no official record (NO_OFFICIAL_RECORD), or extracted_at after reference_date or unparsable (SOURCE_DATE_INVALID).",
+      "READY otherwise.",
+      "Primary record = validated BI port record nearest the route stop. Unvalidated records within 0.05 km of it are counted as hidden and never change the verdict.",
+      "Stop EEZ = Marine Regions v12 polygon containing the route stop; if the stop falls on land or in a gap of the simplified outline, the zone with the nearest boundary (within 0.1 deg) is used and flagged match_method = nearest-boundary.",
+      "The NaviMap-Ground uncertainty profile drives the halo radius only and never changes the verdict."
+    ]
+  },
+  "sources": [
     {
-      "id": "ajaccio",
-      "name": "Ajaccio — Port de Commerce",
-      "territory": "Corse-du-Sud, France",
-      "summary": "Candidate call for Berry-Mappemonde at the commercial port of Ajaccio. The public expedition homepage states 61 stops but does not publish the stop list, so this case is not asserted as a confirmed itinerary entry. Harbour master, arrival formalities, and French Mediterranean jurisdiction are concordant, and the two official port gates geocode to under 1 km.",
-      "declaredZone": "FR",
-      "officialRecordPresent": true,
-      "recordValidated": true,
-      "positions": [
-        {
-          "id": "ajaccio-gare-maritime",
-          "role": "declared",
-          "label": "Gare maritime, Quai l'Herminier, Ajaccio",
-          "lat": 41.921404,
-          "lon": 8.739357,
-          "sourceId": "ban-address-index",
-          "geocoderQuery": "Quai l'Herminier Ajaccio",
-          "geocoderScore": 0.9625163636363635,
-          "geocoderType": "street"
-        },
-        {
-          "id": "ajaccio-sampiero",
-          "role": "reference",
-          "label": "Bureau de douane and gare cargo, Boulevard Sampiero, Ajaccio",
-          "lat": 41.924227,
-          "lon": 8.738824,
-          "sourceId": "ban-address-index",
-          "geocoderQuery": "Boulevard Sampiero 20000 Ajaccio",
-          "geocoderScore": 0.969250909090909,
-          "geocoderType": "street"
-        }
-      ],
-      "sources": [
-        {
-          "id": "ajaccio-capitainerie",
-          "role": "harbour_master",
-          "title": "Acteurs portuaires — Capitainerie, Port d'Ajaccio",
-          "url": "https://ajaccio-port.cci.corsica/acteurs-portuaires/",
-          "publisher": "Port d'Ajaccio (CCI de Corse)",
-          "retrievedOn": "2026-12-06",
-          "sourceDate": "2026-11-25",
-          "dateMethod": "HTTP Last-Modified was Wed, 25 Nov 2026 18:23:48 GMT. The page has no editorial 'mis à jour' line.",
-          "official": true,
-          "zoneCode": "FR",
-          "licence": "Port-authority website. No open licence is displayed on the page. Facts and the published office contact are cited; the page text is not reproduced at length.",
-          "statement": "The capitainerie is the port officers' unit for reception, berth allocation and port police. Published contact: Commandant du Port d'Ajaccio Jacques JONOT, Gare Maritime Gargo, 20000 Ajaccio, capitainerie.ajaccio@mer.gouv.fr. Customs port office: Boulevard Sampiero, 20000 Ajaccio."
-        },
-        {
-          "id": "ajaccio-gates",
-          "role": "port_authority",
-          "title": "Procédures d'embarquement et débarquement — Port d'Ajaccio",
-          "url": "https://ajaccio-port.cci.corsica/procedure/",
-          "publisher": "Port d'Ajaccio (CCI de Corse)",
-          "retrievedOn": "2026-12-06",
-          "sourceDate": "2026-11-25",
-          "dateMethod": "HTTP Last-Modified was Wed, 25 Nov 2026 15:54:40 GMT. The page has no editorial 'mis à jour' line.",
-          "official": true,
-          "zoneCode": "FR",
-          "licence": "Port-authority website. No open licence is displayed on the page. Only the gate names and streets are used.",
-          "statement": "Two gates of the same commercial port: gare cargo on boulevard Sampiero, and gare maritime on quai l'Herminier. Vehicle access is at the railway-station roundabout in the city centre."
-        },
-        {
-          "id": "ajaccio-port-contact",
-          "role": "port_authority",
-          "title": "Contacter le port — Port d'Ajaccio",
-          "url": "https://ajaccio-port.cci.corsica/contacter-la-cci/",
-          "publisher": "Port d'Ajaccio (CCI de Corse)",
-          "retrievedOn": "2026-12-06",
-          "sourceDate": "2026-11-25",
-          "dateMethod": "HTTP Last-Modified was Wed, 25 Nov 2026 14:57:52 GMT. The page has no editorial 'mis à jour' line.",
-          "official": true,
-          "zoneCode": "FR",
-          "licence": "Port-authority website. No open licence is displayed on the page. The postal address is cited.",
-          "statement": "Port contact address: Quai l'Herminier, CS 30253, 20179 Ajaccio Cedex 1."
-        },
-        {
-          "id": "gump-formalities",
-          "role": "arrival_formalities",
-          "title": "Portail Guichet unique maritime et portuaire (GUMP)",
-          "url": "https://www.mer.gouv.fr/le-portail-guichet-unique-maritime-et-portuaire-gump",
-          "publisher": "Ministère chargé de la mer",
-          "retrievedOn": "2026-12-06",
-          "sourceDate": "2026-10-09",
-          "dateMethod": "Editorial line on the page: 'Mis à jour le 09/10/2026'.",
-          "official": true,
-          "zoneCode": "FR",
-          "licence": "Public information on mer.gouv.fr. No separate reuse licence is printed on the page.",
-          "statement": "Declarative formalities for a call in a French port are filed once. They are forwarded to the harbour master (capitainerie) and to the local administrations. The harbour master may refuse a call file."
-        },
-        {
-          "id": "limites-maritimes-metropole",
-          "role": "eez",
-          "title": "Espaces maritimes français — France métropolitaine",
-          "url": "https://limitesmaritimes.gouv.fr/thematiques/espaces-maritimes-francais",
-          "publisher": "Shom, for the Ministère de l'Europe et des Affaires étrangères",
-          "retrievedOn": "2026-12-06",
-          "sourceDate": "2026-09-14",
-          "dateMethod": "Editorial line on the page: 'Mis à jour le 14/09/2026'.",
-          "official": true,
-          "zoneCode": "FR",
-          "licence": "Licence Ouverte 2.0 (Etalab, April 2017), stated on the page. Not for navigation. Cite the source.",
-          "statement": "Reference page for French maritime spaces. Metropolitan France, which includes Corsica: territorial sea under décret n° 2018-681 of 30 July 2018; EEZ under ordonnance n° 2016-1687 article 11; maritime boundary with Italy under décret n° 89-490 (agreement of Paris, 28 November 1986)."
-        },
-        {
-          "id": "arrete-286-2026",
-          "role": "harbour_master",
-          "title": "Arrêté préfectoral n° 286/2026 — golfe d'Ajaccio",
-          "url": "https://premar-mediterranee.gouv.fr/uploads/mediterranee/arretes/a3004b33544c479c5308b9c47ed93121.pdf",
-          "publisher": "Préfecture maritime de la Méditerranée",
-          "retrievedOn": "2026-12-06",
-          "sourceDate": "2026-07-20",
-          "dateMethod": "Date on the face of the order: 'Toulon, le 20 juillet 2026', number 286/2026.",
-          "official": true,
-          "zoneCode": "FR",
-          "licence": "Administrative act published by the maritime prefecture. Public information. The coordinate table is not copied because it is not the port position.",
-          "statement": "Regulates navigation in the gulf of Ajaccio under the maritime prefect of the Mediterranean. The distribution list names the commandant du port d'Ajaccio. The WGS84 coordinate table is the airport restriction polygon at Campo dell'Oro, not the commercial quay, so it is not used as a position."
-        },
-        {
-          "id": "ban-address-index",
-          "role": "position",
-          "title": "Géoplateforme geocoding — BAN address index",
-          "url": "https://data.geopf.fr/geocodage/search",
-          "publisher": "IGN, Base Adresse Nationale (DINUM)",
-          "retrievedOn": "2026-12-06",
-          "sourceDate": "2026-12-06",
-          "dateMethod": "data.gouv.fr dataset 'Base Adresse Nationale' shows 'Dernière mise à jour' 6 December 2026. The geocoding guide, modified 24 November 2026, states that the address index is refreshed weekly from the BAN. The API response has no per-feature timestamp. Only type=street matches are given this date.",
-          "official": true,
-          "zoneCode": null,
-          "licence": "Licence Ouverte / Open Licence 2.0, stated on the BAN dataset page https://www.data.gouv.fr/datasets/base-adresse-nationale.",
-          "statement": "Street geocodes retrieved 2026-12-06: 'Quai l'Herminier Ajaccio' → 41.921404 N, 8.739357 E, id 2A004_0780, score 0.9625, type street. 'Boulevard Sampiero 20000 Ajaccio' → 41.924227 N, 8.738824 E, id 2A004_1290, score 0.9693, type street."
-        }
-      ],
-      "unverified": [
-        "SHOM REFMAR tide gauge AJACCIO is at 41.92279816 N, 8.76284981 E and is explicitly the Aspretto naval basin (https://refmar.shom.fr/donnees/300, read 2026-12-06). It is a different site from the commercial gates, and the page states no editorial date, so it is not a position input.",
-        "The Ajaccio commune centroid from geo.api.gouv.fr (INSEE 2A004, 41.9228 N, 8.7058 E, read 2026-12-06) is the commune centre, not the harbour. It is not a position input.",
-        "No point-in-polygon was run against the SHOM DELMAR territorial-sea polyline. The zone result is the concordance of the jurisdiction codes in the cited acts.",
-        "The coordinate table in arrêté 286/2026 is the airport restriction polygon, not the commercial quay."
-      ]
+      "attribution": "Berry-Mappemonde / NAVIGUIDE",
+      "file": "naviguide-partner-api/data/route_2027.geojson",
+      "id": "naviguide-route",
+      "licence": "Apache-2.0",
+      "repo": "https://github.com/Berry-Mappemonde/naviguide-partner-api",
+      "title": "NAVIGUIDE expedition route 2027"
     },
     {
-      "id": "marigot",
-      "name": "Marigot — Saint-Martin (French / Dutch border)",
-      "territory": "Collectivité de Saint-Martin, France",
-      "summary": "Candidate call for Berry-Mappemonde at Marigot. The public expedition homepage states 61 stops but does not publish the stop list, so this case is not asserted as a confirmed itinerary entry. The call name is the administrative seat; the commercial harbour is at Galisbay. A 2019 customs regime page and a port page that still places the island in Guadeloupe block the decision.",
-      "declaredZone": "MF",
-      "officialRecordPresent": true,
-      "recordValidated": true,
-      "positions": [
-        {
-          "id": "marigot-admin-seat",
-          "role": "declared",
-          "label": "Hôtel de la Collectivité, Rue de la Mairie, Marigot",
-          "lat": 18.067034,
-          "lon": -63.084008,
-          "sourceId": "ban-address-index-sxm",
-          "geocoderQuery": "Rue de la Mairie 97150 Saint-Martin",
-          "geocoderScore": 0.9584445454545454,
-          "geocoderType": "street"
-        },
-        {
-          "id": "galisbay-locality",
-          "role": "reference",
-          "label": "BAN locality Galisbay, 97150 Saint-Martin",
-          "lat": 18.079694,
-          "lon": -63.079904,
-          "sourceId": "ban-locality-galisbay",
-          "geocoderQuery": "Galisbay 97150 Saint-Martin",
-          "geocoderScore": 0.95428,
-          "geocoderType": "locality"
-        },
-        {
-          "id": "marigot-quay-missing",
-          "role": "reference",
-          "label": "Commercial quay at Galisbay and Fort-Louis basin",
-          "lat": null,
-          "lon": null,
-          "sourceId": "sxm-clearance-list",
-          "geocoderQuery": null,
-          "geocoderScore": null,
-          "geocoderType": null
-        }
-      ],
-      "sources": [
-        {
-          "id": "douane-sxm-regime-2019",
-          "role": "regulatory",
-          "title": "Cas particuliers de l'île de Saint-Martin et de l'île de Saint-Barthélemy",
-          "url": "https://www.douane.gouv.fr/fiche/cas-particuliers-de-lile-de-saint-martin-et-de-lile-de-saint-barthelemy",
-          "publisher": "Direction générale des douanes et droits indirects",
-          "retrievedOn": "2026-12-06",
-          "sourceDate": "2019-03-20",
-          "dateMethod": "Editorial line on the page: 'Mise à jour le 20/03/2019'.",
-          "official": true,
-          "zoneCode": "MF",
-          "licence": "Public information on douane.gouv.fr. No separate reuse licence is printed on the page.",
-          "statement": "The French part of Saint-Martin was part of Guadeloupe until 2007. Organic law 2007-223 of 21 February 2007 made it a collectivité d'outre-mer. It remains an EU outermost region inside the EU customs territory, with the historical free-port practice continued under article 2 of the Community Customs Code. This is the regime page on file, and it is dated 2019."
-        },
-        {
-          "id": "douane-clearance-dom-2026",
-          "role": "arrival_formalities",
-          "title": "Navigation dans les départements d'Outre-mer",
-          "url": "https://www.douane.gouv.fr/fiche/navigation-dans-les-departements-doutre-mer",
-          "publisher": "Direction générale des douanes et droits indirects",
-          "retrievedOn": "2026-12-06",
-          "sourceDate": "2026-01-30",
-          "dateMethod": "Editorial line on the page: 'Mise à jour le 30/01/2026'.",
-          "official": true,
-          "zoneCode": "MF",
-          "licence": "Public information on douane.gouv.fr. No separate reuse licence is printed on the page.",
-          "statement": "Pleasure-craft clearance is mandatory on arrival and departure for Martinique, Guadeloupe, Saint-Barthélemy and Saint-Martin, under the prefectural order of 5 August 2024. The online form dates from 1 September 2024. Until Caribbean states recognise the digital declaration, the attestation must be printed and visaed at an approved clearance point."
-        },
-        {
-          "id": "sxm-clearance-list",
-          "role": "arrival_formalities",
-          "title": "Liste des points de clearance agréés",
-          "url": "https://www.douane.gouv.fr/sites/default/files/2026-01/30/liste-points-clearance-agrees-mise-a-jour.pdf",
-          "publisher": "Direction générale des douanes et droits indirects",
-          "retrievedOn": "2026-12-06",
-          "sourceDate": "2026-01-30",
-          "dateMethod": "File path is /2026-01/30/. The companion page 'Navigation dans les départements d'Outre-mer' is dated 30/01/2026 and points to this list. The PDF extract itself has no cover date.",
-          "official": true,
-          "zoneCode": "MF",
-          "licence": "Public information published by French customs. The two Marigot rows are cited; the rest of the list is not copied.",
-          "statement": "Under the Saint-Martin heading, two different Marigot rows: Marina Fort-Louis, capitainerie, Baie de Marigot; and Marina Marigot, gare maritime, Baie de la Potence, BP 3218, Galisbay. Neither row publishes coordinates."
-        },
-        {
-          "id": "port-marigot-clearances",
-          "role": "regulatory",
-          "title": "Clairances — Établissement portuaire de Saint-Martin",
-          "url": "https://www.portdemarigot.com/clearances",
-          "publisher": "Établissement portuaire de Saint-Martin",
-          "retrievedOn": "2026-12-06",
-          "sourceDate": null,
-          "dateMethod": "The page states no editorial date and the response had no usable Last-Modified.",
-          "official": true,
-          "zoneCode": "GP",
-          "licence": "Port-authority website. No open licence is displayed. One sentence is quoted because it is the jurisdiction claim.",
-          "statement": "The page says clearance is mandatory and that the master must report to the harbour master's office before anyone lands. It also says: \"L'île de Saint-Martin fait partie de la division administrative Française d'Outremer de la Guadeloupe.\" The same page says French immigration rules apply on entering French waters 12 miles off the Saint-Martin coast. It does not say which basin is the call, and it does not date the Guadeloupe sentence."
-        },
-        {
-          "id": "sxm-admin-seat",
-          "role": "admin_seat",
-          "title": "Conseil territorial de Saint-Martin — annuaire Service-Public",
-          "url": "https://lannuaire.service-public.gouv.fr/collectivites-d-outre-mer/saint-martin/364b7ebe-56de-47df-b478-ba5dc53a63f6",
-          "publisher": "Direction de l'information légale et administrative",
-          "retrievedOn": "2026-12-06",
-          "sourceDate": "2026-10-23",
-          "dateMethod": "Editorial line on the page: 'Modifié le 23 octobre 2026'.",
-          "official": true,
-          "zoneCode": "MF",
-          "licence": "Public directory entry. No separate reuse licence is printed on the page. The street address is cited; the staff list is not copied.",
-          "statement": "Seat of the territorial council: Hôtel de la Collectivité de Saint-Martin, Rue de la Mairie, Marigot, 97801 Saint-Martin. This is the administrative seat, not a harbour basin."
-        },
-        {
-          "id": "limites-maritimes-antilles",
-          "role": "eez",
-          "title": "Espaces maritimes français — Antilles and the Netherlands agreement",
-          "url": "https://limitesmaritimes.gouv.fr/thematiques/espaces-maritimes-francais",
-          "publisher": "Shom, for the Ministère de l'Europe et des Affaires étrangères",
-          "retrievedOn": "2026-12-06",
-          "sourceDate": "2026-09-14",
-          "dateMethod": "Editorial line on the page: 'Mis à jour le 14/09/2026'.",
-          "official": true,
-          "zoneCode": null,
-          "licence": "Licence Ouverte 2.0 (Etalab, April 2017), stated on the page. Not for navigation. Cite the source.",
-          "statement": "The French Antilles section lists the territorial sea and the EEZ, and the boundary with the Netherlands under décret n° 2017-481 of 5 April 2017 (Accord de Philipsburg, 6 April 2016). The page does not say whether a Marigot or Galisbay coordinate lies on the French side of that line, so it assigns no MF/GP code."
-        },
-        {
-          "id": "ban-address-index-sxm",
-          "role": "position",
-          "title": "Géoplateforme geocoding — Rue de la Mairie, Saint-Martin",
-          "url": "https://data.geopf.fr/geocodage/search?q=Rue%20de%20la%20Mairie%2097150%20Saint-Martin",
-          "publisher": "IGN, Base Adresse Nationale (DINUM)",
-          "retrievedOn": "2026-12-06",
-          "sourceDate": "2026-12-06",
-          "dateMethod": "data.gouv.fr dataset 'Base Adresse Nationale' shows 'Dernière mise à jour' 6 December 2026. The geocoding guide, modified 24 November 2026, states that the address index is refreshed weekly. This hit is type=street. The API response has no per-feature timestamp.",
-          "official": true,
-          "zoneCode": null,
-          "licence": "Licence Ouverte / Open Licence 2.0, stated on https://www.data.gouv.fr/datasets/base-adresse-nationale.",
-          "statement": "Query 'Rue de la Mairie 97150 Saint-Martin' returned 18.067034 N, 63.084008 W, id 97801_0064, score 0.9584, type street."
-        },
-        {
-          "id": "ban-locality-galisbay",
-          "role": "position",
-          "title": "Géoplateforme geocoding — locality Galisbay",
-          "url": "https://data.geopf.fr/geocodage/search?q=Galisbay%2097150%20Saint-Martin",
-          "publisher": "IGN, Géoplateforme",
-          "retrievedOn": "2026-12-06",
-          "sourceDate": null,
-          "dateMethod": "The hit is type=locality, id 97801_hgonbq, score 0.95428. The response has no feature timestamp. The geocoding guide (modified 24 November 2026) says named places come from BD TOPO and are updated quarterly, and it states no edition date. The weekly BAN address-index date is therefore not applied to this hit.",
-          "official": true,
-          "zoneCode": null,
-          "licence": "Geocoding service of the Géoplateforme. BAN data are Licence Ouverte 2.0; a locality hit may come from BD TOPO. The documentation page does not attach a separate licence to this hit.",
-          "statement": "Query 'Galisbay 97150 Saint-Martin' returned a locality at 18.079694 N, 63.079904 W. This is a named-place centroid, not a quay survey."
-        }
-      ],
-      "unverified": [
-        "No official coordinate was published, on the pages read, for the Fort-Louis marina basin or for the Galisbay commercial quay. The customs list gives postal addresses only.",
-        "No point-in-polygon was run against décret n° 2017-481 (France / Netherlands, Accord de Philipsburg of 6 April 2016). Which side of that line the call sits on is unresolved.",
-        "https://www.portdemarigot.com/clearances states no editorial date.",
-        "The port commerce page https://www.portdemarigot.com/commerce describes quay length and draft and states no date and no coordinates. It is not used as a position or as a dated source.",
-        "Berry-Mappemonde does not publish, on https://berrymappemonde.org/fr/ (read 2026-12-06; figures checked on the page as of 9 November 2026), the list of 61 stops. Marigot is a candidate consistent with an overseas call, not a confirmed published stop."
-      ]
+      "attribution": "Flanders Marine Institute (2023). Maritime Boundaries Geodatabase: Maritime Boundaries and Exclusive Economic Zones (200NM), version 12. Marine Regions, https://www.marineregions.org/. CC-BY 4.0.",
+      "file": "naviguide-partner-api/data/eez_v12.geojson",
+      "id": "marine-regions-eez-v12",
+      "licence": "CC-BY-4.0",
+      "repo": "https://github.com/Berry-Mappemonde/naviguide-partner-api",
+      "title": "Maritime Boundaries v12 (EEZ)"
+    },
+    {
+      "attribution": "Clement Filisetti and Association Berry-Mappemonde",
+      "file": "blue-intelligence-936da9fb/public/data/places-v1/world/port.json",
+      "id": "bi-port-records",
+      "licence": "MIT",
+      "repo": "https://github.com/Berry-Mappemonde/blue-intelligence-936da9fb",
+      "title": "Blue Intelligence port-of-entry records (places-v1 world/port)"
+    },
+    {
+      "attribution": "Berry-Mappemonde / NaviMap Ground (labels translated to English)",
+      "file": "NaviMap-Ground/src/navimap_ground/data/source_quality.json",
+      "id": "navimap-ground-quality",
+      "licence": "MIT OR Apache-2.0",
+      "repo": "https://github.com/Berry-Mappemonde/NaviMap-Ground",
+      "title": "NaviMap-Ground source quality profiles"
+    },
+    {
+      "attribution": "Berry-Mappemonde / NAVIGUIDE",
+      "file": "NAVIGUIDE/naviguide-simulator/src/index.css",
+      "id": "naviguide-simulator-style",
+      "licence": "MIT",
+      "repo": "https://github.com/Berry-Mappemonde/NAVIGUIDE",
+      "title": "NAVIGUIDE simulator chart look"
     }
-  ]
+  ],
+  "cases": [
+    {
+      "build_check": {
+        "gap_km_unrounded": 0.804743
+      },
+      "hidden_records": [
+        {
+          "city": "Ajaccio",
+          "extracted_at": "2026-08-26T11:15:46Z",
+          "hidden_reason": "not validated",
+          "id": "4cdae5b8-8199-4575-a884-48ef391d551e",
+          "lat": 41.9263991,
+          "lon": 8.7376029,
+          "mrgid": 48976,
+          "name": "Ajaccio",
+          "source": "BI places-v1 world/port",
+          "source_urls": [
+            "https://www.douane.gouv.fr/particuliers/vous-naviguez/vous-naviguez-en-provenance-ou-destination-dun-pays-non-membre-de"
+          ],
+          "validated": false,
+          "zone": {
+            "geoname": "Joint regime area: France / Italy",
+            "iso2": "FR",
+            "mrgid": 48976,
+            "name": "France",
+            "sovereign": "France"
+          },
+          "zone_name": "France"
+        }
+      ],
+      "id": "ajaccio",
+      "name": "Ajaccio",
+      "primary_record": {
+        "city": "Ajaccio",
+        "extracted_at": "2026-08-26T11:14:21Z",
+        "id": "6f5fe17a-0790-433a-bf93-ccf1caa83212",
+        "lat": 41.9263991,
+        "lon": 8.7376029,
+        "mrgid": 5677,
+        "name": "Ajaccio",
+        "source": "BI places-v1 world/port",
+        "source_urls": [
+          "https://www.douane.gouv.fr/particuliers/vous-naviguez/vous-naviguez-en-provenance-ou-destination-dun-pays-non-membre-de"
+        ],
+        "validated": true,
+        "zone": {
+          "geoname": "French Exclusive Economic Zone",
+          "iso2": "FR",
+          "mrgid": 5677,
+          "name": "France",
+          "sovereign": "France"
+        },
+        "zone_name": "France"
+      },
+      "route_stop": {
+        "lat": 41.9192,
+        "lon": 8.7386,
+        "name": "Ajaccio (Corse)",
+        "source": "NAVIGUIDE route_2027"
+      },
+      "stop_zone": {
+        "boundary_distance_deg": 0.024532,
+        "geoname": "French Exclusive Economic Zone",
+        "iso2": "FR",
+        "match_method": "nearest-boundary",
+        "mrgid": 5677,
+        "name": "France",
+        "sovereign": "France"
+      },
+      "uncertainty_profile": {
+        "assigned_by": "bm-harbor-spatial (demo assignment; BI records carry no hydrographic quality)",
+        "halo_rule": "inner ring radius = sigma_xy_m.typical, outer ring radius = sigma_xy_m.max",
+        "id": "illustrated_sailing_directions",
+        "sigma_xy_m": {
+          "max": 400,
+          "min": 50,
+          "typical": 120
+        }
+      }
+    },
+    {
+      "build_check": {
+        "gap_km_unrounded": 12.949129
+      },
+      "hidden_records": [],
+      "id": "marigot",
+      "name": "Marigot",
+      "primary_record": {
+        "city": "Sandy Ground",
+        "extracted_at": "2026-08-26T10:43:01Z",
+        "id": "290f4bbc-dfc2-4b0c-b7e3-7eb40b524467",
+        "lat": 18.1993278,
+        "lon": -63.0948151,
+        "mrgid": 8412,
+        "name": "Road Bay",
+        "source": "BI places-v1 world/port",
+        "source_urls": [
+          "https://www.gov.uk/foreign-travel-advice/anguilla/entry-requirements"
+        ],
+        "validated": true,
+        "zone": {
+          "geoname": "British Exclusive Economic Zone (Anguilla)",
+          "iso2": "AI",
+          "mrgid": 8412,
+          "name": "Anguilla",
+          "sovereign": "United Kingdom"
+        },
+        "zone_name": "Anguilla"
+      },
+      "route_stop": {
+        "lat": 18.0829,
+        "lon": -63.0922,
+        "name": "Marigot (Saint-Martin)",
+        "source": "NAVIGUIDE route_2027"
+      },
+      "stop_zone": {
+        "boundary_distance_deg": 0.012236,
+        "geoname": "French Exclusive Economic Zone (Collectivity of Saint Martin)",
+        "iso2": "MF",
+        "match_method": "nearest-boundary",
+        "mrgid": 8495,
+        "name": "Collectivity of Saint Martin",
+        "sovereign": "France"
+      },
+      "uncertainty_profile": {
+        "assigned_by": "bm-harbor-spatial (demo assignment; BI records carry no hydrographic quality)",
+        "halo_rule": "inner ring radius = sigma_xy_m.typical, outer ring radius = sigma_xy_m.max",
+        "id": "pilot_sketch",
+        "sigma_xy_m": {
+          "max": 500,
+          "min": 50,
+          "typical": 150
+        }
+      }
+    }
+  ],
+  "supplementaryContext": {
+    "role": "Not a case input. These public pages are context only. They do not supply the coordinates, the dates, the zones, or the verdict.",
+    "items": [
+      {
+        "title": "Port d'Ajaccio — acteurs portuaires",
+        "url": "https://ajaccio-port.cci.corsica/acteurs-portuaires/",
+        "publisher": "Port d'Ajaccio (CCI de Corse)"
+      },
+      {
+        "title": "Port d'Ajaccio — procédures",
+        "url": "https://ajaccio-port.cci.corsica/procedure/",
+        "publisher": "Port d'Ajaccio (CCI de Corse)"
+      },
+      {
+        "title": "Port d'Ajaccio — contact",
+        "url": "https://ajaccio-port.cci.corsica/contacter-la-cci/",
+        "publisher": "Port d'Ajaccio (CCI de Corse)"
+      },
+      {
+        "title": "Arrêté préfectoral n° 286/2026",
+        "url": "https://premar-mediterranee.gouv.fr/uploads/mediterranee/arretes/a3004b33544c479c5308b9c47ed93121.pdf",
+        "publisher": "Préfecture maritime de la Méditerranée"
+      },
+      {
+        "title": "Géoplateforme / BAN address index",
+        "url": "https://data.geopf.fr/geocodage/search",
+        "publisher": "IGN, Base Adresse Nationale"
+      },
+      {
+        "title": "Base Adresse Nationale",
+        "url": "https://www.data.gouv.fr/datasets/base-adresse-nationale",
+        "publisher": "DINUM / IGN"
+      }
+    ]
+  }
 }
