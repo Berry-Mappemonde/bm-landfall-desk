@@ -1,0 +1,63 @@
+modules:
+  jira:issuePanel:
+    - key: landfall-desk-panel
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: Landfall Desk
+  # Rovo action module. The manifest key is `action`
+  # (https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-action/).
+  action:
+    - key: assess-landfall
+      name: Assess landfall
+      function: assess-landfall
+      actionVerb: GET
+      description: >
+        Read-only. Returns the deterministic ready, needs_review, or blocked verdict
+        for one embedded landfall case. Does not create or update Jira issues.
+      inputs:
+        caseId:
+          title: Landfall case
+          type: string
+          required: true
+          description: "Embedded case id: ajaccio or marigot."
+  rovo:agent:
+    - key: landfall-desk-agent
+      name: Landfall Desk
+      description: Assesses a port call from embedded maritime evidence.
+      prompt: |
+        You are Landfall Desk for the Berry-Mappemonde expedition.
+        Assess a port call only by calling the assess-landfall action.
+        The action is read-only. Do not invent coordinates, dates, distances, zones, or sources.
+        Report the verdict, the assessment clock, every reason, the gap when one is present,
+        the missing or stale evidence, and the recommended action.
+        If the user does not name ajaccio or marigot, ask which embedded case to assess.
+      conversationStarters:
+        - Assess the Ajaccio landfall
+        - Assess the Marigot landfall
+      actions:
+        - assess-landfall
+  function:
+    - key: resolver
+      handler: resolvers/index.handler
+    - key: assess-landfall
+      handler: rovo.handler
+    - key: seed-demo-issues
+      handler: seed.run
+
+resources:
+  - key: main
+    path: src/frontend/index.tsx
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - storage:app
+
+app:
+  runtime:
+    name: nodejs22.x
+  # Placeholder. `forge register` replaces this id. Do not treat it as a registered app.
+  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
