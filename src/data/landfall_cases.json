@@ -1,0 +1,275 @@
+{
+  "schema": "bm-landfall-desk/cases@2",
+  "assessmentClock": "2026-12-06",
+  "earthRadiusKm": 6371.0,
+  "thresholds": {
+    "block_age_days": 365,
+    "block_gap_km": 5,
+    "review_age_days": 180,
+    "review_gap_km": 1
+  },
+  "provenance": {
+    "repository": "Berry-Mappemonde/bm-harbor-spatial",
+    "ref": "main",
+    "commit": "baf880025ddf81bd8c8c83c91b6f80c56c29169d",
+    "path": "shared/harbor_spatial_bundle.json",
+    "sha256": "9caba6191ede37adebf79b32d6de16cf7ed8b54f6094b807b0101ee12db38321",
+    "bundleSchema": "bm-harbor-spatial/bundle@1",
+    "bundleVersion": "1.0.0",
+    "vectorsPath": "shared/evaluator_test_vectors.json",
+    "note": "Case inputs are the escales copied from that file, without harbour_view. The upstream repository was not modified. build_check.gap_km_unrounded is the haversine rounded to 6 decimal places. The evaluator compares the full unrounded haversine (Earth radius 6371.0 km) and shows it to 0.1 km, half-up.",
+    "routeName": "NAVIGUIDE 2027, La Rochelle to Marigot"
+  },
+  "rules": {
+    "blocking_reasons": [
+      "ZONE_MISMATCH",
+      "GAP_OVER_LIMIT",
+      "SOURCE_EXPIRED"
+    ],
+    "provenance": "Rules rebuilt from the public Blue Intelligence logic (Berry-Mappemonde/blue-intelligence-936da9fb: port record fields validated / mrgid / extracted_at, ClearanceSection.jsx official-source and hidden-count rules) and confirmed by the BM maintainer. Blue-Intelligence-V3 is private and was NOT accessed.",
+    "reason_labels": {
+      "GAP_OVER_LIMIT": "Gap over 5 km",
+      "GAP_REVIEW": "Gap between 1 and 5 km",
+      "NOT_VALIDATED": "Record not validated",
+      "NO_OFFICIAL_RECORD": "No official record",
+      "SOURCE_AGING": "Source 180 to 365 days old",
+      "SOURCE_DATE_INVALID": "Source date invalid or in the future",
+      "SOURCE_EXPIRED": "Source older than 365 days",
+      "ZONE_MISMATCH": "Zone mismatch"
+    },
+    "reason_order": [
+      "ZONE_MISMATCH",
+      "GAP_OVER_LIMIT",
+      "SOURCE_EXPIRED",
+      "NOT_VALIDATED",
+      "GAP_REVIEW",
+      "SOURCE_AGING",
+      "NO_OFFICIAL_RECORD",
+      "SOURCE_DATE_INVALID"
+    ],
+    "text": [
+      "Evaluated against reference_date, never the device clock.",
+      "Gap = haversine distance between the NAVIGUIDE route stop and the primary official record, Earth radius 6371.0 km, compared unrounded, displayed to 0.1 km.",
+      "Source age = whole UTC calendar days from the UTC date of extracted_at to reference_date.",
+      "BLOCKED if stop EEZ MRGID differs from record EEZ MRGID (ZONE_MISMATCH), or gap > block_gap_km (GAP_OVER_LIMIT), or age > block_age_days (SOURCE_EXPIRED).",
+      "NEEDS_REVIEW (if not BLOCKED) if record not validated (NOT_VALIDATED), or review_gap_km <= gap <= block_gap_km (GAP_REVIEW), or review_age_days <= age <= block_age_days (SOURCE_AGING), or no official record (NO_OFFICIAL_RECORD), or extracted_at after reference_date or unparsable (SOURCE_DATE_INVALID).",
+      "READY otherwise.",
+      "Primary record = validated BI port record nearest the route stop. Unvalidated records within 0.05 km of it are counted as hidden and never change the verdict.",
+      "Stop EEZ = Marine Regions v12 polygon containing the route stop; if the stop falls on land or in a gap of the simplified outline, the zone with the nearest boundary (within 0.1 deg) is used and flagged match_method = nearest-boundary.",
+      "The NaviMap-Ground uncertainty profile drives the halo radius only and never changes the verdict."
+    ]
+  },
+  "sources": [
+    {
+      "attribution": "Berry-Mappemonde / NAVIGUIDE",
+      "file": "naviguide-partner-api/data/route_2027.geojson",
+      "id": "naviguide-route",
+      "licence": "Apache-2.0",
+      "repo": "https://github.com/Berry-Mappemonde/naviguide-partner-api",
+      "title": "NAVIGUIDE expedition route 2027"
+    },
+    {
+      "attribution": "Flanders Marine Institute (2023). Maritime Boundaries Geodatabase: Maritime Boundaries and Exclusive Economic Zones (200NM), version 12. Marine Regions, https://www.marineregions.org/. CC-BY 4.0.",
+      "file": "naviguide-partner-api/data/eez_v12.geojson",
+      "id": "marine-regions-eez-v12",
+      "licence": "CC-BY-4.0",
+      "repo": "https://github.com/Berry-Mappemonde/naviguide-partner-api",
+      "title": "Maritime Boundaries v12 (EEZ)"
+    },
+    {
+      "attribution": "Clement Filisetti and Association Berry-Mappemonde",
+      "file": "blue-intelligence-936da9fb/public/data/places-v1/world/port.json",
+      "id": "bi-port-records",
+      "licence": "MIT",
+      "repo": "https://github.com/Berry-Mappemonde/blue-intelligence-936da9fb",
+      "title": "Blue Intelligence port-of-entry records (places-v1 world/port)"
+    },
+    {
+      "attribution": "Berry-Mappemonde / NaviMap Ground (labels translated to English)",
+      "file": "NaviMap-Ground/src/navimap_ground/data/source_quality.json",
+      "id": "navimap-ground-quality",
+      "licence": "MIT OR Apache-2.0",
+      "repo": "https://github.com/Berry-Mappemonde/NaviMap-Ground",
+      "title": "NaviMap-Ground source quality profiles"
+    },
+    {
+      "attribution": "Berry-Mappemonde / NAVIGUIDE",
+      "file": "NAVIGUIDE/naviguide-simulator/src/index.css",
+      "id": "naviguide-simulator-style",
+      "licence": "MIT",
+      "repo": "https://github.com/Berry-Mappemonde/NAVIGUIDE",
+      "title": "NAVIGUIDE simulator chart look"
+    }
+  ],
+  "cases": [
+    {
+      "build_check": {
+        "gap_km_unrounded": 0.804743
+      },
+      "hidden_records": [
+        {
+          "city": "Ajaccio",
+          "extracted_at": "2026-08-26T11:15:46Z",
+          "hidden_reason": "not validated",
+          "id": "4cdae5b8-8199-4575-a884-48ef391d551e",
+          "lat": 41.9263991,
+          "lon": 8.7376029,
+          "mrgid": 48976,
+          "name": "Ajaccio",
+          "source": "BI places-v1 world/port",
+          "source_urls": [
+            "https://www.douane.gouv.fr/particuliers/vous-naviguez/vous-naviguez-en-provenance-ou-destination-dun-pays-non-membre-de"
+          ],
+          "validated": false,
+          "zone": {
+            "geoname": "Joint regime area: France / Italy",
+            "iso2": "FR",
+            "mrgid": 48976,
+            "name": "France",
+            "sovereign": "France"
+          },
+          "zone_name": "France"
+        }
+      ],
+      "id": "ajaccio",
+      "name": "Ajaccio",
+      "primary_record": {
+        "city": "Ajaccio",
+        "extracted_at": "2026-08-26T11:14:21Z",
+        "id": "6f5fe17a-0790-433a-bf93-ccf1caa83212",
+        "lat": 41.9263991,
+        "lon": 8.7376029,
+        "mrgid": 5677,
+        "name": "Ajaccio",
+        "source": "BI places-v1 world/port",
+        "source_urls": [
+          "https://www.douane.gouv.fr/particuliers/vous-naviguez/vous-naviguez-en-provenance-ou-destination-dun-pays-non-membre-de"
+        ],
+        "validated": true,
+        "zone": {
+          "geoname": "French Exclusive Economic Zone",
+          "iso2": "FR",
+          "mrgid": 5677,
+          "name": "France",
+          "sovereign": "France"
+        },
+        "zone_name": "France"
+      },
+      "route_stop": {
+        "lat": 41.9192,
+        "lon": 8.7386,
+        "name": "Ajaccio (Corse)",
+        "source": "NAVIGUIDE route_2027"
+      },
+      "stop_zone": {
+        "boundary_distance_deg": 0.024532,
+        "geoname": "French Exclusive Economic Zone",
+        "iso2": "FR",
+        "match_method": "nearest-boundary",
+        "mrgid": 5677,
+        "name": "France",
+        "sovereign": "France"
+      },
+      "uncertainty_profile": {
+        "assigned_by": "bm-harbor-spatial (demo assignment; BI records carry no hydrographic quality)",
+        "halo_rule": "inner ring radius = sigma_xy_m.typical, outer ring radius = sigma_xy_m.max",
+        "id": "illustrated_sailing_directions",
+        "sigma_xy_m": {
+          "max": 400,
+          "min": 50,
+          "typical": 120
+        }
+      }
+    },
+    {
+      "build_check": {
+        "gap_km_unrounded": 12.949129
+      },
+      "hidden_records": [],
+      "id": "marigot",
+      "name": "Marigot",
+      "primary_record": {
+        "city": "Sandy Ground",
+        "extracted_at": "2026-08-26T10:43:01Z",
+        "id": "290f4bbc-dfc2-4b0c-b7e3-7eb40b524467",
+        "lat": 18.1993278,
+        "lon": -63.0948151,
+        "mrgid": 8412,
+        "name": "Road Bay",
+        "source": "BI places-v1 world/port",
+        "source_urls": [
+          "https://www.gov.uk/foreign-travel-advice/anguilla/entry-requirements"
+        ],
+        "validated": true,
+        "zone": {
+          "geoname": "British Exclusive Economic Zone (Anguilla)",
+          "iso2": "AI",
+          "mrgid": 8412,
+          "name": "Anguilla",
+          "sovereign": "United Kingdom"
+        },
+        "zone_name": "Anguilla"
+      },
+      "route_stop": {
+        "lat": 18.0829,
+        "lon": -63.0922,
+        "name": "Marigot (Saint-Martin)",
+        "source": "NAVIGUIDE route_2027"
+      },
+      "stop_zone": {
+        "boundary_distance_deg": 0.012236,
+        "geoname": "French Exclusive Economic Zone (Collectivity of Saint Martin)",
+        "iso2": "MF",
+        "match_method": "nearest-boundary",
+        "mrgid": 8495,
+        "name": "Collectivity of Saint Martin",
+        "sovereign": "France"
+      },
+      "uncertainty_profile": {
+        "assigned_by": "bm-harbor-spatial (demo assignment; BI records carry no hydrographic quality)",
+        "halo_rule": "inner ring radius = sigma_xy_m.typical, outer ring radius = sigma_xy_m.max",
+        "id": "pilot_sketch",
+        "sigma_xy_m": {
+          "max": 500,
+          "min": 50,
+          "typical": 150
+        }
+      }
+    }
+  ],
+  "supplementaryContext": {
+    "role": "Not a case input. These public pages are context only. They do not supply the coordinates, the dates, the zones, or the verdict.",
+    "items": [
+      {
+        "title": "Port d'Ajaccio — acteurs portuaires",
+        "url": "https://ajaccio-port.cci.corsica/acteurs-portuaires/",
+        "publisher": "Port d'Ajaccio (CCI de Corse)"
+      },
+      {
+        "title": "Port d'Ajaccio — procédures",
+        "url": "https://ajaccio-port.cci.corsica/procedure/",
+        "publisher": "Port d'Ajaccio (CCI de Corse)"
+      },
+      {
+        "title": "Port d'Ajaccio — contact",
+        "url": "https://ajaccio-port.cci.corsica/contacter-la-cci/",
+        "publisher": "Port d'Ajaccio (CCI de Corse)"
+      },
+      {
+        "title": "Arrêté préfectoral n° 286/2026",
+        "url": "https://premar-mediterranee.gouv.fr/uploads/mediterranee/arretes/a3004b33544c479c5308b9c47ed93121.pdf",
+        "publisher": "Préfecture maritime de la Méditerranée"
+      },
+      {
+        "title": "Géoplateforme / BAN address index",
+        "url": "https://data.geopf.fr/geocodage/search",
+        "publisher": "IGN, Base Adresse Nationale"
+      },
+      {
+        "title": "Base Adresse Nationale",
+        "url": "https://www.data.gouv.fr/datasets/base-adresse-nationale",
+        "publisher": "DINUM / IGN"
+      }
+    ]
+  }
+}

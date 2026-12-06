@@ -1,0 +1,89 @@
+# J1 — étapes manuelles pour Clément
+
+Ces étapes ne peuvent être faites que par une personne de l'association. Cet agent ne crée pas de compte Atlassian, ne se connecte pas à Forge, ne provisionne pas de site, et ne lance pas `forge register`, `forge deploy` ou `forge install`.
+
+Le dépôt GitHub est public. Ne pas changer sa visibilité. Le partage externe ci-dessous est le partage de l'app Forge dans la console développeur Atlassian. Ce n'est pas la visibilité GitHub.
+
+Aucun jeton, mot de passe ou fichier `.forge/` ne doit être commité. L'identifiant d'application est `1b08a3a4-e569-4157-a084-4c6bdd3b472e` (`ari:cloud:ecosystem::app/1b08a3a4-e569-4157-a084-4c6bdd3b472e` dans `manifest.yml`).
+
+## État
+
+L'app est déployée sur l'environnement de production Forge, version 2.0.0. Distribution : anyone can install. Le lien d'installation est partagé avec tout le monde (README, section « Install from the install link »). Seul prix bonus visé : **Best Agents**.
+
+## 1. Compte développeur de l'association
+
+1. Créer, toi-même, le compte développeur Atlassian au nom de l'association sur https://id.atlassian.com.
+2. Noter l'adresse utilisée hors du dépôt (gestionnaire de mots de passe de l'association).
+
+## 2. Site de développement (démo Forge, 90 jours)
+
+Atlassian fournit un site de démo gratuit (Jira, Confluence, JSM et Rovo, éditions Enterprise), actif 90 jours, un seul par développeur. Il remplace le site de dev manuel. Source : https://developer.atlassian.com/platform/forge/provision-a-demo-development-site/
+
+Le site de démo a Rovo, ce que le jury doit aussi avoir. Un second site vide pour la recette reste optionnel : sans lui, tester l'installation par lien depuis un autre compte.
+
+## 3. Forge CLI, connexion et enregistrement
+
+Depuis la racine du dépôt, avec Node.js 22 :
+
+```bash
+npm install
+npm install -g @forge/cli@latest
+forge login          # e-mail du compte + jeton d'API avec portées, app « Forge »
+forge site provision
+forge register
+```
+
+Jeton : https://id.atlassian.com/manage-profile/security/api-tokens → « Create API token with scopes » → app Forge. Sans invite : `cat token.txt | forge login --email <e-mail> --read-token` (le jeton ne passe pas en argument). Source : https://developer.atlassian.com/platform/forge/getting-started/ et https://developer.atlassian.com/platform/forge/cli-reference/login/
+
+L'identifiant d'application dans `manifest.yml` est déjà `1b08a3a4-e569-4157-a084-4c6bdd3b472e`. Ne pas le remplacer. Un diff ne doit jamais contenir de jeton.
+
+Périmètres déclarés, dans l'ordre de `manifest.yml` : `read:jira-work`, `write:jira-work`, `storage:app`, `read:graph:issue:jira`, `read:graph:issue-comment:jira`. `storage:app` est exigé par `@forge/kvs` (https://developer.atlassian.com/platform/forge/storage-reference/kvs/) : ne pas le retirer.
+
+`manifest.yml` contient `app.rovo` (obligatoire pour `rovo:mcp` à partir du 5 janvier 2027). Au 6 déc. 2026, la dernière CLI publiée (`@forge/cli` 16.0.0, `@forge/manifest` 13.9.1) ne connaît pas encore ce champ dans son schéma local : si `forge lint` ou `forge deploy` répond `app should NOT have additional property 'rovo'`, ce n'est pas une erreur du manifest. Dans ce cas, `forge deploy --no-verify` saute les contrôles locaux (https://developer.atlassian.com/platform/forge/cli-reference/deploy/), ou on retire provisoirement le bloc `app.rovo` puis on le remet avant le 5 janvier.
+
+## 4. Déploiement et installation
+
+L'app est déployée sur l'environnement de production Forge, version 2.0.0. Les commandes ci-dessous servent à un redéploiement ou à une mise à niveau.
+
+À l'installation, accepter les portées exactement comme dans `manifest.yml` : `read:jira-work`, `write:jira-work`, `storage:app`, `read:graph:issue:jira`, `read:graph:issue-comment:jira`.
+
+```bash
+forge lint
+forge deploy -e production
+forge install --demo-site          # site de démo, produit Jira
+# ou : forge install --site <site>.atlassian.net --product Jira -e production
+```
+
+Source : https://developer.atlassian.com/platform/forge/cli-reference/install/. Confirmer les drapeaux avec `forge install --help` si la CLI a changé. Après un changement de portée, `forge install --upgrade`.
+
+## 5. Partage externe
+
+Distribution : anyone can install. Le lien d'installation est partagé avec tout le monde. Il figure dans le README, section « Install from the install link ». Ne pas changer la visibilité du dépôt GitHub.
+
+## 6. Projet et données de démo
+
+1. Créer un projet Jira sur chaque site. Choisir une clé qui matche `[A-Z][A-Z0-9]{1,9}`, par exemple `LAND`.
+2. Le projet doit avoir un type d'incident standard (Task de préférence) et un type sous-tâche.
+3. Optionnel : amorcer les deux demandes d'exemple, une fois l'app installée. Elles portent les preuves d'Ajaccio et de Marigot (lignes `Libellé : valeur` dans la description et propriété de demande `bm.landfall.evidence`). L'app évalue n'importe quelle demande qui porte des preuves : l'amorçage n'est qu'un jeu de données de démonstration. Il est idempotent : un second appel retrouve les demandes existantes et n'en crée pas de nouvelles.
+
+```bash
+forge invoke --environment production --functionKey seed-demo-issues --payload '{"projectKey":"LAND"}'
+```
+
+Remplacer `LAND` par la clé réelle. Confirmer les drapeaux avec `forge invoke --help`. La fonction lit `projectKey` ou `payload.projectKey`.
+
+## 7. Contrôle
+
+1. Ouvrir `BM-LANDFALL-AJACCIO` : le panneau **Landfall Desk** doit afficher `READY` (0,8 km, âge = jours depuis le 26 août 2026 ; l'horloge est le jour UTC courant). Ouvrir `BM-LANDFALL-MARIGOT` : `BLOCKED` (12,9 km, conflit de ZEE : zone du point d'escale 8495 contre zone de l'enregistrement 8412).
+2. Sur une demande neuve sans preuves, le panneau dit ce qui manque (pas de verdict). Cliquer **Prefill: Marigot**, **Save evidence and assess** : `BLOCKED`. Modifier la position de l'enregistrement et sa zone, enregistrer : le verdict change. Vérifier dans la demande, onglet des propriétés (ou `GET /rest/api/3/issue/<clé>/properties/bm.landfall.evidence`), que la propriété est écrite.
+3. Sur une demande `BLOCKED` ou `NEEDS_REVIEW`, le bouton de sous-tâche crée une sous-tâche au nom de l'utilisateur courant. Un second clic ne doit pas en créer une autre (clé KVS `bm.landfall.subtask.<id>.<verdict>`). Aucun bouton sur `READY`.
+4. Dans Rovo, ouvrir une demande et demander à l'agent Landfall Desk « Is the landfall on this issue ready for validation? », puis nommer une autre demande par sa clé. L'action `assess-landfall` est en lecture seule : elle ne crée pas d'incident. Dans Rovo Studio, vérifier que l'outil « Landfall Desk MCP » (`rovo:mcp`) apparaît et peut être ajouté à un agent personnalisé.
+5. Teamwork Graph (optionnel, n'influe pas sur le verdict) : l'installation des portées `read:graph:issue:jira` et `read:graph:issue-comment:jira` exige un **administrateur d'organisation**, pas seulement un admin de site (https://developer.atlassian.com/platform/teamwork-graph/limitations-and-considerations/). Sur une demande avec des commentaires de moins de 30 jours, le panneau doit les afficher. Si le graphe est indisponible ou si les portées sont refusées, le verdict du panneau doit rester identique et un message l'expliquer.
+
+## 8. À ne pas faire
+
+- Ne pas commiter de secret, de `.env`, ou de contenu de `.forge/`.
+- Ne pas changer la visibilité du dépôt GitHub.
+- Ne pas ajouter d'appel vers une API maritime externe : les verdicts viennent des preuves portées par la demande Jira.
+- Ne pas ajouter de portée sans raison. Les portées actuelles sont `read:jira-work`, `write:jira-work`, `storage:app`, plus les deux portées en lecture seule du graphe `read:graph:issue:jira` et `read:graph:issue-comment:jira` (voir le README, « Scopes »).
+

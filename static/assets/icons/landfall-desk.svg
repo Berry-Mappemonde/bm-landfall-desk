@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Landfall Desk">
+  <rect width="128" height="128" rx="24" fill="#0B3C5D"/>
+  <circle cx="64" cy="40" r="9" fill="none" stroke="#F2F6F9" stroke-width="6"/>
+  <path d="M64 49v50M44 66h40" fill="none" stroke="#F2F6F9" stroke-width="6" stroke-linecap="round"/>
+  <path d="M24 78c0 22 18 34 40 34s40-12 40-34" fill="none" stroke="#F2F6F9" stroke-width="6" stroke-linecap="round"/>
+</svg>

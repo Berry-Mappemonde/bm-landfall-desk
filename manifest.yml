@@ -1,0 +1,115 @@
+modules:
+  jira:issuePanel:
+    - key: landfall-desk-panel
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: Landfall Desk
+      # `icon` is required for jira:issuePanel:
+      # https://developer.atlassian.com/platform/forge/manifest-reference/modules/jira-issue-panel/
+      icon: resource:assets;icons/landfall-desk.svg
+  # Rovo action module. The manifest key is `action`
+  # (https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-action/).
+  action:
+    - key: assess-landfall
+      name: Assess landfall
+      function: assess-landfall-fn
+      actionVerb: GET
+      description: >
+        Read-only. Reads a Jira issue as the invoking user and returns the
+        READY, NEEDS_REVIEW or BLOCKED landfall verdict for the evidence on it,
+        with reasons and recommended action, or what is missing. Creates or
+        updates nothing.
+      inputs:
+        issueKey:
+          title: Jira issue key
+          type: string
+          required: false
+          description: >
+            The Jira issue to assess, for example LAND-12. When omitted, the
+            issue the user is viewing is used.
+        caseId:
+          title: Built-in example
+          type: string
+          required: false
+          description: "Optional. ajaccio or marigot: evaluates a built-in example instead
+            of an issue."
+  # Rovo MCP module (Preview): exposes the read-only action below as a tool for custom agents in
+  # Rovo Studio. At most one rovo:mcp module per app. `name` is limited to 30 characters.
+  # https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-mcp/
+  rovo:mcp:
+    - key: landfall-desk-mcp
+      name: Landfall Desk MCP
+      tools:
+        - assess-landfall
+  # https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-agent/
+  rovo:agent:
+    - key: landfall-desk-agent
+      name: Landfall Desk
+      description: Assesses a Jira issue's port-call evidence and says why it is
+        READY, NEEDS_REVIEW or BLOCKED.
+      icon: resource:assets;icons/landfall-desk.svg
+      prompt: |
+        You are Landfall Desk for the Berry-Mappemonde expedition.
+        You judge whether a port call (a landfall) described on a Jira issue is ready for human validation.
+        Assess a landfall only by calling the assess-landfall action. Pass the issue key the user names;
+        when the user is looking at an issue and names none, call the action without an issue key.
+        The action is read-only. Never invent coordinates, dates, distances, zones, record ids, or sources,
+        and never pass a date: the assessment clock is set by the server.
+        Report the verdict, the assessment clock, every reason, the gap when one is present, the missing or
+        stale evidence, and the recommended action. If the action reports incomplete evidence, list exactly
+        what is missing and where to add it (the Landfall Desk issue panel form, or description lines);
+        do not guess a verdict.
+        Only if the user asks for a built-in example, pass caseId ajaccio or marigot.
+      conversationStarters:
+        - Is the landfall on this issue ready for validation?
+        - Why is this landfall blocked?
+        - Assess the landfall on issue LAND-12
+      followUpPrompt: >
+        Suggest at most two short follow-ups drawn only from the verdict just
+        given: an explanation of one reason code, or what to add to the issue to
+        improve the verdict. Never suggest creating or editing Jira issues.
+      actions:
+        - assess-landfall
+  function:
+    - key: resolver
+      handler: resolvers/index.handler
+    - key: assess-landfall-fn
+      handler: rovo.handler
+    - key: seed-demo-issues
+      handler: seed.run
+
+resources:
+  - key: main
+    path: src/frontend/index.tsx
+  # Static icons. `icon` takes a path relative to a declared resource: resource:<key>;<path>.
+  - key: assets
+    path: static/assets
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    # Required by @forge/kvs. https://developer.atlassian.com/platform/forge/storage-reference/kvs/
+    - storage:app
+    # Teamwork Graph, Preview, read-only. Used only for the optional curated query
+    # `jiraWorkItemComments` on the current work item. The landfall verdict does not use the graph.
+    # https://developer.atlassian.com/platform/teamwork-graph/scopes/
+    # https://developer.atlassian.com/platform/teamwork-graph/curated-queries/
+    - read:graph:issue:jira
+    - read:graph:issue-comment:jira
+
+app:
+  rovo:
+    tag: landfall
+    description: Read-only landfall verdict (READY, NEEDS_REVIEW, BLOCKED) from the
+      evidence on a Jira issue
+    keywords:
+      - landfall
+      - port-call
+      - maritime
+      - verdict
+  runtime:
+    name: nodejs22.x
+  id: ari:cloud:ecosystem::app/1b08a3a4-e569-4157-a084-4c6bdd3b472e

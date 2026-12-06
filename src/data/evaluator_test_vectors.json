@@ -1,0 +1,250 @@
+{
+  "schema": "bm-harbor-spatial/evaluator-vectors@1",
+  "vectors_version": "1.0.0",
+  "conventions": {
+    "verdicts": ["READY", "NEEDS_REVIEW", "BLOCKED"],
+    "reason_order": ["ZONE_MISMATCH", "GAP_OVER_LIMIT", "SOURCE_EXPIRED", "NOT_VALIDATED", "GAP_REVIEW", "SOURCE_AGING", "NO_OFFICIAL_RECORD", "SOURCE_DATE_INVALID"],
+    "reasons": "expected.reasons lists every triggered reason code, in reason_order.",
+    "gap": "If input.gap_km is present it is used as the gap (boundary vectors, so the boundary is exact on every platform). Otherwise gap = haversine(route_stop, primary_record), Earth radius 6371.0 km, compared unrounded.",
+    "gap_display": "expected.gap_km_display = gap rounded half-up to 0.1 km, formatted with one decimal.",
+    "age": "age_days = whole UTC calendar days from the UTC date of primary_record.extracted_at to reference_date. extracted_at must match ^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$ else SOURCE_DATE_INVALID; negative age is SOURCE_DATE_INVALID.",
+    "zone": "Zone match = stop_zone_mrgid equals primary_record.mrgid. A null stop_zone_mrgid with a record present is a mismatch.",
+    "no_record": "primary_record = null gives NO_OFFICIAL_RECORD only (no gap, age or zone checks); gap_km_display and age_days are null.",
+    "boundaries": "gap == 1.0 and gap == 5.0 are NEEDS_REVIEW (GAP_REVIEW); gap > 5.0 is BLOCKED. age == 180 and age == 365 are NEEDS_REVIEW (SOURCE_AGING); age > 365 is BLOCKED."
+  },
+  "vectors": [
+    {
+      "id": "real-ajaccio",
+      "description": "Real escale: NAVIGUIDE stop vs BI validated record (bundle data).",
+      "input": {
+        "reference_date": "2026-12-06",
+        "thresholds": { "review_gap_km": 1, "block_gap_km": 5, "review_age_days": 180, "block_age_days": 365 },
+        "route_stop": { "lon": 8.7386, "lat": 41.9192 },
+        "stop_zone_mrgid": 5677,
+        "primary_record": { "lon": 8.7376029, "lat": 41.9263991, "validated": true, "mrgid": 5677, "extracted_at": "2026-08-26T11:14:21Z" }
+      },
+      "expected": { "verdict": "READY", "reasons": [], "gap_km_display": "0.8", "age_days": 102, "zone_match": true }
+    },
+    {
+      "id": "real-marigot",
+      "description": "Real escale: Marigot stop (FR, Saint-Martin) vs nearest official record Road Bay (UK, Anguilla).",
+      "input": {
+        "reference_date": "2026-12-06",
+        "thresholds": { "review_gap_km": 1, "block_gap_km": 5, "review_age_days": 180, "block_age_days": 365 },
+        "route_stop": { "lon": -63.0922, "lat": 18.0829 },
+        "stop_zone_mrgid": 8495,
+        "primary_record": { "lon": -63.0948151, "lat": 18.1993278, "validated": true, "mrgid": 8412, "extracted_at": "2026-08-26T10:43:01Z" }
+      },
+      "expected": { "verdict": "BLOCKED", "reasons": ["ZONE_MISMATCH", "GAP_OVER_LIMIT"], "gap_km_display": "12.9", "age_days": 102, "zone_match": false }
+    },
+    {
+      "id": "gap-just-under-1km",
+      "description": "Gap 0.999 km stays READY.",
+      "input": {
+        "reference_date": "2026-12-06",
+        "thresholds": { "review_gap_km": 1, "block_gap_km": 5, "review_age_days": 180, "block_age_days": 365 },
+        "route_stop": { "lon": 0, "lat": 0 },
+        "stop_zone_mrgid": 5677,
+        "primary_record": { "lon": 0, "lat": 0, "validated": true, "mrgid": 5677, "extracted_at": "2026-11-30T09:00:00Z" },
+        "gap_km": 0.999
+      },
+      "expected": { "verdict": "READY", "reasons": [], "gap_km_display": "1.0", "age_days": 6, "zone_match": true }
+    },
+    {
+      "id": "gap-exactly-1km",
+      "description": "Boundary: gap exactly 1.0 km is NEEDS_REVIEW (1 <= gap <= 5).",
+      "input": {
+        "reference_date": "2026-12-06",
+        "thresholds": { "review_gap_km": 1, "block_gap_km": 5, "review_age_days": 180, "block_age_days": 365 },
+        "route_stop": { "lon": 0, "lat": 0 },
+        "stop_zone_mrgid": 5677,
+        "primary_record": { "lon": 0, "lat": 0, "validated": true, "mrgid": 5677, "extracted_at": "2026-11-30T09:00:00Z" },
+        "gap_km": 1.0
+      },
+      "expected": { "verdict": "NEEDS_REVIEW", "reasons": ["GAP_REVIEW"], "gap_km_display": "1.0", "age_days": 6, "zone_match": true }
+    },
+    {
+      "id": "gap-exactly-5km",
+      "description": "Boundary: gap exactly 5.0 km is still NEEDS_REVIEW (not over the limit).",
+      "input": {
+        "reference_date": "2026-12-06",
+        "thresholds": { "review_gap_km": 1, "block_gap_km": 5, "review_age_days": 180, "block_age_days": 365 },
+        "route_stop": { "lon": 0, "lat": 0 },
+        "stop_zone_mrgid": 5677,
+        "primary_record": { "lon": 0, "lat": 0, "validated": true, "mrgid": 5677, "extracted_at": "2026-11-30T09:00:00Z" },
+        "gap_km": 5.0
+      },
+      "expected": { "verdict": "NEEDS_REVIEW", "reasons": ["GAP_REVIEW"], "gap_km_display": "5.0", "age_days": 6, "zone_match": true }
+    },
+    {
+      "id": "gap-just-over-5km",
+      "description": "Gap 5.001 km is BLOCKED (gap > 5).",
+      "input": {
+        "reference_date": "2026-12-06",
+        "thresholds": { "review_gap_km": 1, "block_gap_km": 5, "review_age_days": 180, "block_age_days": 365 },
+        "route_stop": { "lon": 0, "lat": 0 },
+        "stop_zone_mrgid": 5677,
+        "primary_record": { "lon": 0, "lat": 0, "validated": true, "mrgid": 5677, "extracted_at": "2026-11-30T09:00:00Z" },
+        "gap_km": 5.001
+      },
+      "expected": { "verdict": "BLOCKED", "reasons": ["GAP_OVER_LIMIT"], "gap_km_display": "5.0", "age_days": 6, "zone_match": true }
+    },
+    {
+      "id": "age-179-days",
+      "description": "Source 179 days old stays READY.",
+      "input": {
+        "reference_date": "2026-12-06",
+        "thresholds": { "review_gap_km": 1, "block_gap_km": 5, "review_age_days": 180, "block_age_days": 365 },
+        "route_stop": { "lon": 8.7386, "lat": 41.9192 },
+        "stop_zone_mrgid": 5677,
+        "primary_record": { "lon": 8.7376029, "lat": 41.9263991, "validated": true, "mrgid": 5677, "extracted_at": "2026-06-10T23:59:59Z" }
+      },
+      "expected": { "verdict": "READY", "reasons": [], "gap_km_display": "0.8", "age_days": 179, "zone_match": true }
+    },
+    {
+      "id": "age-exactly-180-days",
+      "description": "Boundary: source exactly 180 days old is NEEDS_REVIEW (180 <= age <= 365).",
+      "input": {
+        "reference_date": "2026-12-06",
+        "thresholds": { "review_gap_km": 1, "block_gap_km": 5, "review_age_days": 180, "block_age_days": 365 },
+        "route_stop": { "lon": 8.7386, "lat": 41.9192 },
+        "stop_zone_mrgid": 5677,
+        "primary_record": { "lon": 8.7376029, "lat": 41.9263991, "validated": true, "mrgid": 5677, "extracted_at": "2026-06-09T00:00:00Z" }
+      },
+      "expected": { "verdict": "NEEDS_REVIEW", "reasons": ["SOURCE_AGING"], "gap_km_display": "0.8", "age_days": 180, "zone_match": true }
+    },
+    {
+      "id": "age-exactly-365-days",
+      "description": "Boundary: source exactly 365 days old is still NEEDS_REVIEW (not expired).",
+      "input": {
+        "reference_date": "2026-12-06",
+        "thresholds": { "review_gap_km": 1, "block_gap_km": 5, "review_age_days": 180, "block_age_days": 365 },
+        "route_stop": { "lon": 8.7386, "lat": 41.9192 },
+        "stop_zone_mrgid": 5677,
+        "primary_record": { "lon": 8.7376029, "lat": 41.9263991, "validated": true, "mrgid": 5677, "extracted_at": "2025-12-06T12:30:00Z" }
+      },
+      "expected": { "verdict": "NEEDS_REVIEW", "reasons": ["SOURCE_AGING"], "gap_km_display": "0.8", "age_days": 365, "zone_match": true }
+    },
+    {
+      "id": "age-366-days",
+      "description": "Source 366 days old is BLOCKED (age > 365).",
+      "input": {
+        "reference_date": "2026-12-06",
+        "thresholds": { "review_gap_km": 1, "block_gap_km": 5, "review_age_days": 180, "block_age_days": 365 },
+        "route_stop": { "lon": 8.7386, "lat": 41.9192 },
+        "stop_zone_mrgid": 5677,
+        "primary_record": { "lon": 8.7376029, "lat": 41.9263991, "validated": true, "mrgid": 5677, "extracted_at": "2025-12-05T23:59:59Z" }
+      },
+      "expected": { "verdict": "BLOCKED", "reasons": ["SOURCE_EXPIRED"], "gap_km_display": "0.8", "age_days": 366, "zone_match": true }
+    },
+    {
+      "id": "zone-mismatch-only",
+      "description": "Stop in FR Saint-Martin EEZ, record in UK Anguilla EEZ, small gap: BLOCKED on zone alone.",
+      "input": {
+        "reference_date": "2026-12-06",
+        "thresholds": { "review_gap_km": 1, "block_gap_km": 5, "review_age_days": 180, "block_age_days": 365 },
+        "route_stop": { "lon": -63.0922, "lat": 18.0829 },
+        "stop_zone_mrgid": 8495,
+        "primary_record": { "lon": -63.0922, "lat": 18.0849, "validated": true, "mrgid": 8412, "extracted_at": "2026-08-26T10:43:01Z" }
+      },
+      "expected": { "verdict": "BLOCKED", "reasons": ["ZONE_MISMATCH"], "gap_km_display": "0.2", "age_days": 102, "zone_match": false }
+    },
+    {
+      "id": "stop-zone-unknown",
+      "description": "Stop outside every known zone (null MRGID) with a record present counts as a zone mismatch.",
+      "input": {
+        "reference_date": "2026-12-06",
+        "thresholds": { "review_gap_km": 1, "block_gap_km": 5, "review_age_days": 180, "block_age_days": 365 },
+        "route_stop": { "lon": 8.7386, "lat": 41.9192 },
+        "stop_zone_mrgid": null,
+        "primary_record": { "lon": 8.7376029, "lat": 41.9263991, "validated": true, "mrgid": 5677, "extracted_at": "2026-08-26T11:14:21Z" }
+      },
+      "expected": { "verdict": "BLOCKED", "reasons": ["ZONE_MISMATCH"], "gap_km_display": "0.8", "age_days": 102, "zone_match": false }
+    },
+    {
+      "id": "unvalidated-record",
+      "description": "Only an unvalidated record is available: NEEDS_REVIEW.",
+      "input": {
+        "reference_date": "2026-12-06",
+        "thresholds": { "review_gap_km": 1, "block_gap_km": 5, "review_age_days": 180, "block_age_days": 365 },
+        "route_stop": { "lon": 8.7386, "lat": 41.9192 },
+        "stop_zone_mrgid": 5677,
+        "primary_record": { "lon": 8.7376029, "lat": 41.9263991, "validated": false, "mrgid": 5677, "extracted_at": "2026-08-26T11:15:46Z" }
+      },
+      "expected": { "verdict": "NEEDS_REVIEW", "reasons": ["NOT_VALIDATED"], "gap_km_display": "0.8", "age_days": 102, "zone_match": true }
+    },
+    {
+      "id": "no-official-record",
+      "description": "No official record at all: NEEDS_REVIEW (interpreted rule).",
+      "input": {
+        "reference_date": "2026-12-06",
+        "thresholds": { "review_gap_km": 1, "block_gap_km": 5, "review_age_days": 180, "block_age_days": 365 },
+        "route_stop": { "lon": 8.7386, "lat": 41.9192 },
+        "stop_zone_mrgid": 5677,
+        "primary_record": null
+      },
+      "expected": { "verdict": "NEEDS_REVIEW", "reasons": ["NO_OFFICIAL_RECORD"], "gap_km_display": null, "age_days": null, "zone_match": null }
+    },
+    {
+      "id": "future-dated-source",
+      "description": "Source dated after the reference date: NEEDS_REVIEW (interpreted rule).",
+      "input": {
+        "reference_date": "2026-12-06",
+        "thresholds": { "review_gap_km": 1, "block_gap_km": 5, "review_age_days": 180, "block_age_days": 365 },
+        "route_stop": { "lon": 8.7386, "lat": 41.9192 },
+        "stop_zone_mrgid": 5677,
+        "primary_record": { "lon": 8.7376029, "lat": 41.9263991, "validated": true, "mrgid": 5677, "extracted_at": "2027-01-15T08:00:00Z" }
+      },
+      "expected": { "verdict": "NEEDS_REVIEW", "reasons": ["SOURCE_DATE_INVALID"], "gap_km_display": "0.8", "age_days": -40, "zone_match": true }
+    },
+    {
+      "id": "unparsable-source-date",
+      "description": "extracted_at that is not ISO 8601 UTC: NEEDS_REVIEW.",
+      "input": {
+        "reference_date": "2026-12-06",
+        "thresholds": { "review_gap_km": 1, "block_gap_km": 5, "review_age_days": 180, "block_age_days": 365 },
+        "route_stop": { "lon": 8.7386, "lat": 41.9192 },
+        "stop_zone_mrgid": 5677,
+        "primary_record": { "lon": 8.7376029, "lat": 41.9263991, "validated": true, "mrgid": 5677, "extracted_at": "26/08/2026" }
+      },
+      "expected": { "verdict": "NEEDS_REVIEW", "reasons": ["SOURCE_DATE_INVALID"], "gap_km_display": "0.8", "age_days": null, "zone_match": true }
+    },
+    {
+      "id": "same-day-source",
+      "description": "Source checked on the reference date itself: age 0, READY.",
+      "input": {
+        "reference_date": "2026-12-06",
+        "thresholds": { "review_gap_km": 1, "block_gap_km": 5, "review_age_days": 180, "block_age_days": 365 },
+        "route_stop": { "lon": 8.7386, "lat": 41.9192 },
+        "stop_zone_mrgid": 5677,
+        "primary_record": { "lon": 8.7376029, "lat": 41.9263991, "validated": true, "mrgid": 5677, "extracted_at": "2026-12-06T23:59:59Z" }
+      },
+      "expected": { "verdict": "READY", "reasons": [], "gap_km_display": "0.8", "age_days": 0, "zone_match": true }
+    },
+    {
+      "id": "review-reasons-combined",
+      "description": "Unvalidated + gap in review band + aging source: NEEDS_REVIEW with all three reasons in order.",
+      "input": {
+        "reference_date": "2026-12-06",
+        "thresholds": { "review_gap_km": 1, "block_gap_km": 5, "review_age_days": 180, "block_age_days": 365 },
+        "route_stop": { "lon": 0, "lat": 0 },
+        "stop_zone_mrgid": 5677,
+        "primary_record": { "lon": 0, "lat": 0, "validated": false, "mrgid": 5677, "extracted_at": "2026-03-01T00:00:00Z" },
+        "gap_km": 3.2
+      },
+      "expected": { "verdict": "NEEDS_REVIEW", "reasons": ["NOT_VALIDATED", "GAP_REVIEW", "SOURCE_AGING"], "gap_km_display": "3.2", "age_days": 280, "zone_match": true }
+    },
+    {
+      "id": "blocked-overrides-review",
+      "description": "Blocking and review reasons together: BLOCKED, every reason listed.",
+      "input": {
+        "reference_date": "2026-12-06",
+        "thresholds": { "review_gap_km": 1, "block_gap_km": 5, "review_age_days": 180, "block_age_days": 365 },
+        "route_stop": { "lon": -63.0922, "lat": 18.0829 },
+        "stop_zone_mrgid": 8495,
+        "primary_record": { "lon": -63.0948151, "lat": 18.1993278, "validated": false, "mrgid": 8412, "extracted_at": "2025-01-01T00:00:00Z" }
+      },
+      "expected": { "verdict": "BLOCKED", "reasons": ["ZONE_MISMATCH", "GAP_OVER_LIMIT", "SOURCE_EXPIRED", "NOT_VALIDATED"], "gap_km_display": "12.9", "age_days": 704, "zone_match": false }
+    }
+  ]
+}
