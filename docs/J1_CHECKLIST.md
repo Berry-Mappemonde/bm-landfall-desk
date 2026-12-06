@@ -2,9 +2,13 @@
 
 Ces étapes ne peuvent être faites que par une personne de l'association. Cet agent ne crée pas de compte Atlassian, ne se connecte pas à Forge, ne provisionne pas de site, et ne lance pas `forge register`, `forge deploy` ou `forge install`.
 
-Le dépôt GitHub reste privé jusqu'au moment choisi juste avant la date limite. Ne pas changer sa visibilité. Le partage externe ci-dessous est le partage de l'app Forge dans la console développeur Atlassian. Ce n'est pas la visibilité GitHub.
+Le dépôt GitHub est public. Ne pas changer sa visibilité. Le partage externe ci-dessous est le partage de l'app Forge dans la console développeur Atlassian. Ce n'est pas la visibilité GitHub.
 
-Aucun jeton, mot de passe ou fichier `.forge/` ne doit être commité. Le fichier `manifest.yml` contient un identifiant d'application fictif (`00000000-0000-0000-0000-000000000000`). `forge register` le remplace.
+Aucun jeton, mot de passe ou fichier `.forge/` ne doit être commité. L'identifiant d'application est `1b08a3a4-e569-4157-a084-4c6bdd3b472e` (`ari:cloud:ecosystem::app/1b08a3a4-e569-4157-a084-4c6bdd3b472e` dans `manifest.yml`).
+
+## État
+
+L'app est déployée sur l'environnement de production Forge, version 2.0.0. Distribution : anyone can install. Le lien d'installation est partagé avec tout le monde (README, section « Install from the install link »). Seul prix bonus visé : **Best Agents**.
 
 ## 1. Compte développeur de l'association
 
@@ -31,13 +35,17 @@ forge register
 
 Jeton : https://id.atlassian.com/manage-profile/security/api-tokens → « Create API token with scopes » → app Forge. Sans invite : `cat token.txt | forge login --email <e-mail> --read-token` (le jeton ne passe pas en argument). Source : https://developer.atlassian.com/platform/forge/getting-started/ et https://developer.atlassian.com/platform/forge/cli-reference/login/
 
-`forge register` remplace l'identifiant fictif dans `manifest.yml`. Vérifier le diff avant de le commiter : il ne doit contenir que le nouvel `app.id`, jamais un jeton.
+L'identifiant d'application dans `manifest.yml` est déjà `1b08a3a4-e569-4157-a084-4c6bdd3b472e`. Ne pas le remplacer. Un diff ne doit jamais contenir de jeton.
 
-Périmètres déclarés : `read:jira-work`, `write:jira-work`, `storage:app`. `storage:app` est exigé par `@forge/kvs` (https://developer.atlassian.com/platform/forge/storage-reference/kvs/) : ne pas le retirer.
+Périmètres déclarés, dans l'ordre de `manifest.yml` : `read:jira-work`, `write:jira-work`, `storage:app`, `read:graph:issue:jira`, `read:graph:issue-comment:jira`. `storage:app` est exigé par `@forge/kvs` (https://developer.atlassian.com/platform/forge/storage-reference/kvs/) : ne pas le retirer.
 
 `manifest.yml` contient `app.rovo` (obligatoire pour `rovo:mcp` à partir du 5 janvier 2027). Au 6 déc. 2026, la dernière CLI publiée (`@forge/cli` 16.0.0, `@forge/manifest` 13.9.1) ne connaît pas encore ce champ dans son schéma local : si `forge lint` ou `forge deploy` répond `app should NOT have additional property 'rovo'`, ce n'est pas une erreur du manifest. Dans ce cas, `forge deploy --no-verify` saute les contrôles locaux (https://developer.atlassian.com/platform/forge/cli-reference/deploy/), ou on retire provisoirement le bloc `app.rovo` puis on le remet avant le 5 janvier.
 
 ## 4. Déploiement et installation
+
+L'app est déployée sur l'environnement de production Forge, version 2.0.0. Les commandes ci-dessous servent à un redéploiement ou à une mise à niveau.
+
+À l'installation, accepter les portées exactement comme dans `manifest.yml` : `read:jira-work`, `write:jira-work`, `storage:app`, `read:graph:issue:jira`, `read:graph:issue-comment:jira`.
 
 ```bash
 forge lint
@@ -50,7 +58,7 @@ Source : https://developer.atlassian.com/platform/forge/cli-reference/install/. 
 
 ## 5. Partage externe
 
-Dans la console développeur Atlassian : Distribution → Sharing. Activer le partage externe pour qu'un autre site Atlassian puisse installer l'app plus tard (jury, site QA distinct). Ne pas rendre le dépôt GitHub public à cette occasion.
+Distribution : anyone can install. Le lien d'installation est partagé avec tout le monde. Il figure dans le README, section « Install from the install link ». Ne pas changer la visibilité du dépôt GitHub.
 
 ## 6. Projet et données de démo
 
