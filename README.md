@@ -134,7 +134,54 @@ This repository does not record a Teamwork Graph preview date. The call site is 
 - **Best Agents**: a `rovo:agent` whose single `action` reads the user's current issue (or a named one), explains each reason, says what is missing, and refuses to guess on incomplete evidence. The action ignores any date from the model, because the clock is server-side ([Rovo agent](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-agent/), [Rovo action](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-action/)).
 - **Specialized Industries**: a readiness check before a decision (missing or stale evidence, gap, zone) on maritime port-call requests.
 
+## Codegeist 2026 Submission Tracks
+
+This submission targets three tracks, as documented in the repository:
+
+### 1. Best Agents (primary bonus prize)
+
+- **Module**: `rovo:agent` key `landfall-desk-agent` (manifest.yml lines 47–78)
+- **Action**: `action` key `assess-landfall`, function `assess-landfall-fn` (manifest.yml lines 14–37)
+- **Behaviour**: The agent calls the read-only `assess-landfall` action on the user's current issue (or a named issue key). It reports the verdict, assessment clock, every reason, the gap, missing or stale evidence, the recommended action, and port citations in authority order. When the Muted Sensor / Prediction Only badge is present, the agent says a person must verify the prediction. It never invents coordinates, dates, distances, zones, record IDs, or sources. It does not create or edit Jira issues.
+- **Conversation starters** (manifest.yml lines 69–72): "Is the landfall on this issue ready for validation?", "Why is this landfall blocked?", "Assess the landfall on issue LAND-12".
+- **Follow-up prompt** (manifest.yml lines 73–76): suggests at most two short follow-ups drawn only from the verdict just given (explanation of a reason code, or what to add to improve the verdict). Never suggests creating or editing Jira issues.
+
+### 2. Atlassian MCP (Model Context Protocol)
+
+- **Module**: `rovo:mcp` key `landfall-desk-mcp` (manifest.yml lines 41–45)
+- **Tool**: `assess-landfall` exposed as an MCP tool for custom agents in Rovo Studio (Preview)
+- **Inputs**: optional `issueKey` (string) and optional `caseId` (string: `ajaccio` or `marigot`)
+- **Behaviour**: Same read-only assessment as the agent. Falls back to `context.jira.issueKey` when `issueKey` is omitted (src/rovo.ts line 43). A `caseId` call evaluates the built-in example at the bundle clock without calling Jira or Teamwork Graph.
+- **Manifest note**: Marked with the Preview comment in manifest.yml (line 38). Atlassian documents external clients separately ([Rovo MCP](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-mcp/)).
+
+### 3. Teamwork Graph
+
+- **Scopes**: `read:graph:issue:jira` and `read:graph:issue-comment:jira` (manifest.yml lines 100–104)
+- **Curated query**: `jiraWorkItemComments(id: $id, first: 25)` (src/graph.ts, `ISSUE_COMMENTS_QUERY`)
+- **Call site**: `api.asUser().requestTeamworkGraph` from the Forge backend (src/graph.ts line 98)
+- **Window**: Last 30 days (panel headings in src/frontend/index.tsx, code comment above the query)
+- **Truncation**: `pageInfo.hasNextPage` sets `truncated`; the panel then says more than the 25 shown exist.
+- **Deleted comments**: Left out of the list (`deleted: true` filtered).
+- **Does not change the verdict**: If the HTTP call is not OK, the body has GraphQL `errors`, the cloud id or issue id is missing, or the lookup is omitted, `loadGraphContext` returns `UNAVAILABLE` and does not throw. A successful body with no `jiraWorkItemComments` connection is `AVAILABLE` with an empty list. In every case the verdict is the issue assessment. The panel states that the verdict does not depend on the graph.
+- **Install caveat**: Atlassian documentation states granting the two graph scopes may require an organization administrator ([Limitations and considerations](https://developer.atlassian.com/platform/teamwork-graph/limitations-and-considerations/)). On 6 December 2026 at 14:55 (America/Toronto), a `forge install` on the demo site `bm-landfall-desk.atlassian.net` accepted those scopes without an organization administrator (see the install caveat in the Scopes section).
+
+### Docs followed for these tracks
+
+- [Rovo MCP module (`rovo:mcp`)](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-mcp/): one read-only `GET` action exposed as a tool.
+- [Manifest, `app.rovo` metadata](https://developer.atlassian.com/platform/forge/manifest-reference/#rovo-metadata): `tag`, `description` and `keywords` are present on `app.rovo` in `manifest.yml`. `docs/J1_CHECKLIST.md` records that this block is required for `rovo:mcp` from 5 January 2027, and records a local `forge lint` caveat for the field.
+- [Rovo Agent module (`rovo:agent`)](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-agent/): `icon`, `conversationStarters`, `followUpPrompt`, `actions`.
+- [Rovo Action module (`action`)](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-action/): `actionVerb: GET`, typed optional inputs, and no trust in model-supplied values (the assessment clock is fixed server-side).
+- [Build a Rovo MCP hello world app](https://developer.atlassian.com/platform/forge/build-a-hello-world-rovo-mcp/): the `context` object on the action payload (`context.jira.issueKey`), used to default to the user's current issue.
+- [Read Jira issues with a Rovo MCP tool](https://developer.atlassian.com/platform/forge/read-jira-issues-with-a-rovo-mcp-tool/): `asUser().requestJira` with `read:jira-work`, scopes limited to what the functions call.
+- [Call the Teamwork Graph API](https://developer.atlassian.com/platform/teamwork-graph/call-the-teamwork-graph-api/): `api.asUser().requestTeamworkGraph`, Preview, as the current user only.
+- [Curated queries](https://developer.atlassian.com/platform/teamwork-graph/curated-queries/): `jiraWorkItemComments` (no registration, no raw Cypher).
+- [Teamwork Graph scopes](https://developer.atlassian.com/platform/teamwork-graph/scopes/): one read scope per object type; missing scopes return empty results, not errors.
+- [Understanding ARIs](https://developer.atlassian.com/platform/teamwork-graph/understanding-aris/) and [Direct object querying](https://developer.atlassian.com/platform/teamwork-graph/direct-object-querying/): work-item ARI `ari:cloud:jira:{siteId}:issue/{issueId}`.
+- [Limitations and considerations](https://developer.atlassian.com/platform/teamwork-graph/limitations-and-considerations/): Atlassian documents an org-admin install requirement, Jira/Confluence only, Runs on Atlassian recommended (this app has no egress). A recorded `forge install` on `bm-landfall-desk.atlassian.net` on 6 December 2026 at 14:55 (America/Toronto) accepted the two graph scopes without an organization administrator.
+
 ### Docs followed
+
+[The rest of the "Docs followed" list continues unchanged below.]
 
 - [Rovo MCP module (`rovo:mcp`)](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-mcp/): one read-only `GET` action exposed as a tool.
 - [Manifest, `app.rovo` metadata](https://developer.atlassian.com/platform/forge/manifest-reference/#rovo-metadata): `tag`, `description` and `keywords` are present on `app.rovo` in `manifest.yml`. `docs/J1_CHECKLIST.md` records that this block is required for `rovo:mcp` from 5 January 2027, and records a local `forge lint` caveat for the field.
