@@ -37,6 +37,7 @@ const MARIGOT = [
 ];
 
 function subtaskClient(lines: string[]) {
+  let createdCount = 0;
   return fakeJira([
     issueResponse(
       "LAND-20",
@@ -48,13 +49,18 @@ function subtaskClient(lines: string[]) {
       call.path.startsWith("/rest/api/3/issue/createmeta/LAND/issuetypes")
         ? { body: { issueTypes: [{ id: "1", name: "Task", subtask: false }, { id: "2", name: "Sub-task", subtask: true }] } }
         : undefined,
-    (call) =>
-      call.method === "POST" && call.path === "/rest/api/3/issue" ? { status: 201, body: { id: "20021", key: "LAND-21" } } : undefined,
+    (call) => {
+      if (call.method === "POST" && call.path === "/rest/api/3/issue") {
+        createdCount += 1;
+        return { status: 201, body: { id: String(20020 + createdCount), key: `LAND-${20 + createdCount}` } };
+      }
+      return undefined;
+    },
   ]);
 }
 
 describe("createRecommendedSubtask", () => {
-  it("recomputes the verdict from the issue, creates one subtask, and is idempotent", async () => {
+  it("recomputes the verdict from the issue, creates the blocked subtask and the human-verification subtask, and is idempotent", async () => {
     const store = new Map<string, SubtaskRecord>();
     const deps = {
       client: subtaskClient(MARIGOT),
@@ -66,15 +72,24 @@ describe("createRecommendedSubtask", () => {
     expect(first.record).toMatchObject({ issueKey: "LAND-21", verdict: "BLOCKED", parentIssueId: "20020" });
     expect(first.record.idempotencyKey).toBe("bm.landfall.subtask.20020.blocked");
 
-    const post = deps.client.calls.find((call: RecordedCall) => call.method === "POST");
-    const fields = (post?.body as { fields: { summary: string; parent: { id: string }; issuetype: { id: string } } }).fields;
-    expect(fields.summary).toBe("[Landfall BLOCKED] Marigot arrival");
-    expect(fields.parent).toEqual({ id: "20020" });
-    expect(fields.issuetype).toEqual({ id: "2" });
+    const posts = deps.client.calls.filter((call: RecordedCall) => call.method === "POST");
+    const summaries = posts.map(
+      (call) => (call.body as { fields: { summary: string; parent: { id: string }; issuetype: { id: string } } }).fields,
+    );
+    expect(summaries[0]).toMatchObject({
+      summary: "[Landfall BLOCKED] Marigot arrival",
+      parent: { id: "20020" },
+      issuetype: { id: "2" },
+    });
+    expect(summaries[1]?.summary).toBe("[Landfall human verification] Marigot arrival");
+    expect(first.verification?.issueKey).toBe("LAND-22");
+    expect(first.verification?.verdict).toBe("HUMAN_VERIFICATION");
+    expect(first.verification?.idempotencyKey).toBe("bm.landfall.subtask.20020.human-verification");
 
     const second = await createRecommendedSubtask({ parentIssueId: "20020" }, deps);
     expect(second.created).toBe(false);
-    expect(deps.client.calls.filter((call: RecordedCall) => call.method === "POST")).toHaveLength(1);
+    expect(second.record.idempotencyKey).toBe("bm.landfall.subtask.20020.blocked");
+    expect(deps.client.calls.filter((call: RecordedCall) => call.method === "POST")).toHaveLength(2);
   });
 
   it("refuses a READY verdict and incomplete evidence", async () => {
@@ -87,6 +102,7 @@ describe("createRecommendedSubtask", () => {
       "Record zone MRGID: 5677",
       "Record extracted at: 2026-08-26T11:14:21Z",
       "Record validated: yes",
+      "Sensor reading: 1.2",
     ];
     const store = { get: async () => undefined, set: async () => undefined };
     await expect(createRecommendedSubtask({ parentIssueId: "20020" }, { client: subtaskClient(ready), store, now: () => NOW })).rejects.toThrow(
@@ -96,6 +112,44 @@ describe("createRecommendedSubtask", () => {
       "incomplete",
     );
     await expect(createRecommendedSubtask({ parentIssueId: "not-an-id" }, { client: subtaskClient([]), store })).rejects.toThrow("numeric");
+  });
+
+  it("creates one human-verification subtask when the verdict is READY and the sensor is muted", async () => {
+    const readyMuted = [
+      "Stop latitude: 41.9192",
+      "Stop longitude: 8.7386",
+      "Stop zone MRGID: 5677",
+      "Record latitude: 41.9263991",
+      "Record longitude: 8.7376029",
+      "Record zone MRGID: 5677",
+      "Record extracted at: 2026-08-26T11:14:21Z",
+      "Record validated: yes",
+    ];
+    const store = new Map<string, SubtaskRecord>();
+    const client = subtaskClient(readyMuted);
+    const deps = {
+      client,
+      store: { get: async (key: string) => store.get(key), set: async (key: string, value: SubtaskRecord) => void store.set(key, value) },
+      now: () => NOW,
+    };
+    const created = await createRecommendedSubtask({ parentIssueId: "20020" }, deps);
+    expect(created.created).toBe(true);
+    expect(created.verification).toBeUndefined();
+    expect(created.record).toMatchObject({
+      issueKey: "LAND-21",
+      verdict: "HUMAN_VERIFICATION",
+      idempotencyKey: "bm.landfall.subtask.20020.human-verification",
+    });
+    const posts = client.calls.filter((call: RecordedCall) => call.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect((posts[0].body as { fields: { summary: string; labels: string[] } }).fields.summary).toBe(
+      "[Landfall human verification] Marigot arrival",
+    );
+    expect((posts[0].body as { fields: { labels: string[] } }).fields.labels).toContain("landfall-human-verification");
+
+    const again = await createRecommendedSubtask({ parentIssueId: "20020" }, deps);
+    expect(again.created).toBe(false);
+    expect(client.calls.filter((call: RecordedCall) => call.method === "POST")).toHaveLength(1);
   });
 });
 

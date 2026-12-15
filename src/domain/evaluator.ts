@@ -1,4 +1,5 @@
 import catalogue from "../data/landfall_cases.json";
+import { rankPortCitations, sensorStatus } from "./citations";
 import { evidenceFromCase } from "./evidence";
 import type {
   Assessment,
@@ -204,6 +205,11 @@ export function assessEvidence(
     reasons,
     recommendedAction: recommendedAction(evaluation.verdict, evaluation.reasons),
     sources: evidenceSources(evidence),
+    citations: rankPortCitations([
+      ...(evidence.citations ?? []),
+      ...(evidence.record?.url ? [{ url: evidence.record.url, title: `${evidence.record.name} (official record)` }] : []),
+    ]),
+    sensor: sensorStatus(evidence.sensorReading),
   };
 }
 

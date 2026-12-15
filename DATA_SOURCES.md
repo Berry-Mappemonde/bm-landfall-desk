@@ -79,7 +79,7 @@ Named waypoint **Marigot (Saint-Martin)** on the same route.
 
 ## Supplementary context
 
-These pages are **not** case inputs. They do not supply the coordinates, the dates, the zones, or the verdict. They are listed so a reader can see which public pages were set aside when the cases were aligned to the bundle.
+These pages are **not** case inputs. They do not supply the coordinates, the dates, the zones, or the verdict. They are listed so a reader can see which public pages were set aside when the cases were aligned to the bundle. The same six URLs are copied onto the Ajaccio case as `port_citations` so the panel and `assess-landfall` can show them as ranked citations. They are still not read at runtime.
 
 | Page | Publisher |
 | --- | --- |

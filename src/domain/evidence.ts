@@ -28,6 +28,8 @@ export const EVIDENCE_FIELD_KEYS = [
   "record_extracted_at",
   "record_validated",
   "record_url",
+  "citation_urls",
+  "sensor_reading",
 ] as const;
 
 export type EvidenceFieldKey = (typeof EVIDENCE_FIELD_KEYS)[number];
@@ -50,6 +52,8 @@ export const EVIDENCE_FIELD_LABELS: Record<EvidenceFieldKey, string> = {
   record_extracted_at: "Record extracted at",
   record_validated: "Record validated",
   record_url: "Record URL",
+  citation_urls: "Port citation URLs",
+  sensor_reading: "Sensor reading",
 };
 
 const RECORD_KEYS = EVIDENCE_FIELD_KEYS.filter((key) => key.startsWith("record_"));
@@ -347,6 +351,7 @@ export function parseEvidence(fields: EvidenceFields, defaults: { stopName?: str
   if (problems.length) {
     return { ok: false, problems };
   }
+  const citations = splitCitationUrls(fields.citation_urls);
   return {
     ok: true,
     evidence: {
@@ -358,8 +363,22 @@ export function parseEvidence(fields: EvidenceFields, defaults: { stopName?: str
         zoneName: fields.stop_zone_name,
       },
       record,
+      ...(citations.length ? { citations } : {}),
+      ...(fields.sensor_reading !== undefined ? { sensorReading: fields.sensor_reading } : {}),
     },
   };
+}
+
+/** Space-separated http(s) URLs. Tokens that are not pages are dropped. */
+function splitCitationUrls(text: string | undefined): Array<{ url: string }> {
+  if (text === undefined) {
+    return [];
+  }
+  return text
+    .split(/\s+/)
+    .map((url) => url.trim())
+    .filter((url) => /^https?:\/\//i.test(url))
+    .map((url) => ({ url }));
 }
 
 /** Canonical text fields of an evidence, the inverse of {@link parseEvidence}. Used to prefill the form. */
@@ -390,6 +409,12 @@ export function evidenceToFields(evidence: LandfallEvidence): EvidenceFields {
     if (record.url) {
       fields.record_url = record.url;
     }
+  }
+  if (evidence.citations?.length) {
+    fields.citation_urls = evidence.citations.map((page) => page.url).join(" ");
+  }
+  if (evidence.sensorReading !== undefined) {
+    fields.sensor_reading = evidence.sensorReading;
   }
   return fields;
 }
@@ -423,5 +448,8 @@ export function evidenceFromCase(landfall: LandfallCase): LandfallEvidence {
       validated: record.validated,
       url: record.source_urls[0],
     },
+    ...(landfall.port_citations?.length
+      ? { citations: landfall.port_citations.map((page) => ({ url: page.url, title: page.title })) }
+      : {}),
   };
 }

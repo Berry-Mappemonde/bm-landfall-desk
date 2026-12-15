@@ -36,6 +36,7 @@ interface SubtaskResponse {
   created?: boolean;
   error?: string;
   record?: { issueKey: string };
+  verification?: { issueKey: string };
 }
 
 const App = () => {
@@ -99,7 +100,12 @@ const App = () => {
       if (!response.ok) {
         setNotice(response.error ?? "Subtask creation failed.");
       } else if (response.created) {
-        setNotice(`Subtask ${response.record?.issueKey ?? ""} created.`);
+        const verification = response.verification?.issueKey;
+        setNotice(
+          verification
+            ? `Subtask ${response.record?.issueKey ?? ""} created. Human verification ${verification} created.`
+            : `Subtask ${response.record?.issueKey ?? ""} created.`,
+        );
       } else {
         setNotice(`Subtask ${response.record?.issueKey ?? ""} already exists for this verdict.`);
       }
@@ -239,6 +245,11 @@ const AssessmentCard = (props: {
         <Lozenge appearance={lozengeAppearance(assessment.verdict)} isBold>
           {assessment.verdict}
         </Lozenge>
+        {assessment.sensor.badge ? (
+          <Lozenge appearance="moved" isBold>
+            {assessment.sensor.badge}
+          </Lozenge>
+        ) : null}
       </Inline>
       {assessment.gapKmDisplay ? <Text>Gap {assessment.gapKmDisplay} km</Text> : null}
       {assessment.ageDays !== null ? <Text>Record age {assessment.ageDays} days</Text> : null}
@@ -249,6 +260,19 @@ const AssessmentCard = (props: {
           {reason.code}: {reason.detail}
         </Text>
       ))}
+      {assessment.citations.length ? (
+        <Stack space="space.100">
+          <Text>
+            Port citations by authority: 1 official port authority, 2 national hydrographic service, 3
+            other sources.
+          </Text>
+          {assessment.citations.map((citation) => (
+            <Link key={citation.url} href={citation.url}>
+              {`${citation.rank}. ${citation.title}`}
+            </Link>
+          ))}
+        </Stack>
+      ) : null}
       {assessment.sources.map((source) =>
         source.url ? (
           <Link key={source.id} href={source.url}>
@@ -260,9 +284,13 @@ const AssessmentCard = (props: {
           </Text>
         ),
       )}
-      {assessment.verdict !== "READY" ? (
+      {assessment.verdict !== "READY" || assessment.sensor.muted ? (
         <Button appearance="primary" isDisabled={props.pendingSubtask} onClick={() => props.onCreateSubtask()}>
-          {props.pendingSubtask ? "Creating…" : "Create the recommended subtask"}
+          {props.pendingSubtask
+            ? "Creating…"
+            : assessment.sensor.muted && assessment.verdict === "READY"
+              ? "Create the human verification subtask"
+              : "Create the recommended subtask"}
         </Button>
       ) : null}
     </Stack>

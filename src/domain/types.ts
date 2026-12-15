@@ -64,6 +64,11 @@ export interface LandfallCase {
   primary_record: PortRecord;
   hidden_records: PortRecord[];
   uncertainty_profile: UncertaintyProfile;
+  /**
+   * Display-only port pages already stored for this escale. They are not verdict inputs.
+   * Absent when the escale has none beyond the primary record URL.
+   */
+  port_citations?: Array<{ title: string; url: string }>;
 }
 
 export interface Reason {
@@ -77,6 +82,26 @@ export interface AssessmentSource {
   /** Absent when the evidence entered on a Jira issue carries no URL. */
   url?: string;
   detail: string;
+}
+
+/** 1 official port authority, 2 national hydrographic service, 3 other sources. */
+export type CitationRank = 1 | 2 | 3;
+
+export type CitationAuthority = "port_authority" | "hydrographic_service" | "other";
+
+/** A clickable port citation. Rank is the authority class, not a quality score. */
+export interface PortCitation {
+  url: string;
+  title: string;
+  rank: CitationRank;
+  authority: CitationAuthority;
+}
+
+export interface SensorStatus {
+  /** True when the issue has no live sensor reading. */
+  muted: boolean;
+  /** Panel label. Null when a live reading is present. */
+  badge: "Muted Sensor / Prediction Only" | null;
 }
 
 export interface Assessment {
@@ -96,6 +121,10 @@ export interface Assessment {
   reasons: Reason[];
   recommendedAction: string;
   sources: AssessmentSource[];
+  /** Port pages, sorted by authority. Empty when none of the URLs can be cited. */
+  citations: PortCitation[];
+  /** Independent of the verdict. Missing sensor data sets the muted badge. */
+  sensor: SensorStatus;
 }
 
 export interface Thresholds {
@@ -155,4 +184,8 @@ export interface LandfallEvidence {
     validated: boolean;
     url?: string;
   };
+  /** Extra port pages entered on the issue. The record URL is cited separately. */
+  citations?: Array<{ url: string; title?: string }>;
+  /** Absent when the issue has no sensor reading field. */
+  sensorReading?: string;
 }
