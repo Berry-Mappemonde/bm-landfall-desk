@@ -3,13 +3,18 @@ import type { CitationAuthority, CitationRank, PortCitation, SensorStatus } from
 /**
  * Ranked port citations and the muted-sensor badge.
  *
- * Authority is decided from the URL host only, with the same publisher rules as
- * Blue-Intelligence-V3 `backend/app/services/capitaineries_v3/authority.py`
- * (`_PORT_AUTHORITY`) and `backend/app/services/marinas_v3/authority.py`
- * (`_AUTHORITY_LABEL`, `_under(host, "shom.fr")`, `_under(host, "noaa.gov")`).
- * Rank 1 is an official port authority. Rank 2 is a national hydrographic
- * service those modules already name (SHOM, NOAA). Rank 3 is every other
- * http(s) source. Nothing is fetched.
+ * Authority is decided from the URL only. Nothing is fetched, and a citation
+ * has no separate known official site (`official_site` in the modules below).
+ * Rank 1 is a port or public authority (from the web address only). The host
+ * patterns are copied from Blue-Intelligence-V3
+ * `backend/app/services/capitaineries_v3/authority.py` (`_PORT_AUTHORITY`,
+ * `gov` / `mil` suffixes, `_GOVERNMENT_LABELS`) and
+ * `backend/app/services/marinas_v3/authority.py` (`_AUTHORITY_LABEL`,
+ * `_GOVERNMENT`, `_under(host, "gouv.qc.ca")`).
+ * Rank 2 is a national hydrographic service those modules already name
+ * (SHOM, NOAA). A NOAA host stays rank 2 even though it is also a `.gov` host.
+ * Directories and blogs use the exclusion lists from both modules and stay
+ * rank 3. Rank 3 is every other http(s) source.
  */
 
 export const MUTED_SENSOR_BADGE = "Muted Sensor / Prediction Only";
@@ -37,7 +42,59 @@ const PORT_AUTHORITY =
 const AUTHORITY_LABEL =
   /^(?:cci(?:-[a-z0-9-]+)?|capitainerie(?:-[a-z0-9-]+)?|(?:port-?authority|ports?-de|grand-port|mairie|municipalit[ey]|ayuntamiento|autoridad-portuaria)-[a-z0-9-]+|port-?authority|autoridad-portuaria|ports?de[a-z0-9]+)$/;
 
-const LIVE_READING = new Set(["live", "measured", "observed", "observation", "yes", "true"]);
+/** Words the README and this module both accept as a live reading, with no number. */
+const LIVE_READING = new Set(["live", "measured", "observed"]);
+
+/**
+ * A number counts only with a unit, a UTC time, and a source.
+ * Shape: `<number> <unit> at <ISO-8601 instant> from <source>`.
+ */
+const READING_WITH_UNIT_TIME_SOURCE =
+  /^[+-]?\d+(?:[.,]\d+)?\s+[A-Za-z][A-Za-z0-9/%.-]*\s+at\s+\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})\s+from\s+\S(?:.*\S)?$/i;
+
+/**
+ * Directory labels from `_DIRECTORIES` (`capitaineries_v3/authority.py`) and
+ * `_DIRECTORY_LABELS` (`marinas_v3/authority.py`).
+ */
+const DIRECTORY_LABELS = new Set([
+  "activecaptain",
+  "blog",
+  "blogs",
+  "blogspot",
+  "bsky",
+  "cruiserswiki",
+  "dockwa",
+  "facebook",
+  "instagram",
+  "linkedin",
+  "marinas",
+  "mastodon",
+  "medium",
+  "navily",
+  "noonsite",
+  "openstreetmap",
+  "osm",
+  "pinterest",
+  "portbooker",
+  "reddit",
+  "substack",
+  "threads",
+  "tiktok",
+  "tripadvisor",
+  "twitter",
+  "waterwayguide",
+  "wikipedia",
+  "wordpress",
+  "x",
+  "youtu",
+  "youtube",
+]);
+
+/** `gov`, `gouv`, `gob`, `govt`, as in `_GOVERNMENT_LABELS`. */
+const GOVERNMENT_LABELS = new Set(["gov", "gouv", "gob", "govt"]);
+
+/** Marina `_BLOG_PATH`: a `/blog` or `/blogs` path segment. */
+const BLOG_PATH = /\/blogs?(?:\/|$)/i;
 
 export interface CitationInput {
   url: string;
@@ -83,16 +140,58 @@ export function isHydrographicHost(host: string): boolean {
   return host === "shom.fr" || host.endsWith(".shom.fr") || host === "noaa.gov" || host.endsWith(".noaa.gov");
 }
 
+function underHost(host: string, domain: string): boolean {
+  return host === domain || host.endsWith(`.${domain}`);
+}
+
+/** Directories and blogs are not rank 1. Same exclusion order as the two classifiers. */
+function isDirectoryOrBlog(host: string, path: string): boolean {
+  const labels = host.split(".").filter(Boolean);
+  const exceptTld = labels.slice(0, -1);
+  if (exceptTld.some((label) => DIRECTORY_LABELS.has(label) || label.endsWith("blog") || label.endsWith("blogs"))) {
+    return true;
+  }
+  return underHost(host, "marinas.com") || BLOG_PATH.test(path);
+}
+
+/**
+ * Public-authority hosts: `.gov` and `.mil`, `gouv.<cc>` (and gov, gob, govt),
+ * the marina `_GOVERNMENT` suffix, and `gouv.qc.ca`.
+ */
+function isGovernmentHost(host: string): boolean {
+  const labels = host.split(".").filter(Boolean);
+  if (labels.length < 2) {
+    return false;
+  }
+  const tld = labels[labels.length - 1];
+  if (tld === "gov" || tld === "mil") {
+    return true;
+  }
+  if (tld.length === 2 && GOVERNMENT_LABELS.has(labels[labels.length - 2])) {
+    return true;
+  }
+  return /(?:^|\.)(?:gov|gouv|gob)(?:\.[a-z]{2})?$/.test(host) || underHost(host, "gouv.qc.ca");
+}
+
 export function citationAuthority(url: string): CitationAuthority | undefined {
   const host = publisherHost(url);
   if (!host) {
     return undefined;
   }
-  if (isPortAuthorityLabel(registrableLabel(host))) {
-    return "port_authority";
+  let path = "";
+  try {
+    path = new URL(url.trim()).pathname;
+  } catch {
+    return undefined;
+  }
+  if (isDirectoryOrBlog(host, path)) {
+    return "other";
   }
   if (isHydrographicHost(host)) {
     return "hydrographic_service";
+  }
+  if (isGovernmentHost(host) || isPortAuthorityLabel(registrableLabel(host))) {
+    return "port_authority";
   }
   return "other";
 }
@@ -138,18 +237,17 @@ export function rankPortCitations(pages: readonly CitationInput[]): PortCitation
 }
 
 function isLiveReading(reading: string): boolean {
-  const text = reading.trim().toLowerCase();
-  if (LIVE_READING.has(text)) {
+  const text = reading.trim();
+  if (LIVE_READING.has(text.toLowerCase())) {
     return true;
   }
-  const normalized = /^[+-]?\d+,\d+$/.test(text) ? text.replace(",", ".") : text;
-  return /^[+-]?\d+(\.\d+)?$/.test(normalized);
+  return READING_WITH_UNIT_TIME_SOURCE.test(text);
 }
 
 /**
  * The badge is shown when no live sensor reading was provided.
- * A number, or live / measured / observed, counts as a reading. Anything else,
- * including a missing field, is muted: prediction only.
+ * Accepted values are `live`, `measured`, `observed`, or a number with a unit,
+ * a UTC time, and a source. A bare number is muted. The badge name is unchanged.
  */
 export function sensorStatus(reading: string | undefined): SensorStatus {
   if (reading !== undefined && isLiveReading(reading)) {

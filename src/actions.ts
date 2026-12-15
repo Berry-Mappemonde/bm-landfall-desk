@@ -21,9 +21,14 @@ export interface SubtaskRecord {
 }
 
 export interface SubtaskResult {
+  /** True when this click created at least one subtask. */
   created: boolean;
   record: SubtaskRecord;
-  /** Set when a muted sensor opens a human-verification subtask beside the verdict follow-up. */
+  /** True only when this click created the verdict follow-up. */
+  verdictCreated: boolean;
+  /** True only when this click created the human-verification subtask. */
+  verificationCreated: boolean;
+  /** Set when a muted sensor has a human-verification subtask, including when it is the only one. */
   verification?: SubtaskRecord;
 }
 
@@ -122,7 +127,7 @@ export async function createRecommendedSubtask(
   }
 
   const verdictLabel = assertLabel(assessment.verdict.toLowerCase().replace(/_/g, "-"));
-  let created = false;
+  let verdictCreated = false;
   let verdictRecord: SubtaskRecord | undefined;
   if (assessment.verdict !== "READY") {
     const followUp = await ensureSubtask(client, store, {
@@ -135,10 +140,11 @@ export async function createRecommendedSubtask(
       description: `${assessment.recommendedAction} Assessment clock ${assessment.assessmentClock}. Verdict ${assessment.verdict}. Parent ${issue.key}.`,
       verdict: assessment.verdict,
     });
-    created = followUp.created;
+    verdictCreated = followUp.created;
     verdictRecord = followUp.record;
   }
 
+  let verificationCreated = false;
   let verification: SubtaskRecord | undefined;
   if (muted) {
     const check = await ensureSubtask(client, store, {
@@ -151,7 +157,7 @@ export async function createRecommendedSubtask(
       description: `${MUTED_SENSOR_BADGE}. No live sensor reading is on the issue, so this landfall is prediction only and needs human verification. Assessment clock ${assessment.assessmentClock}. Verdict ${assessment.verdict}. Parent ${issue.key}.`,
       verdict: "HUMAN_VERIFICATION",
     });
-    created = created || check.created;
+    verificationCreated = check.created;
     verification = check.record;
   }
 
@@ -160,8 +166,10 @@ export async function createRecommendedSubtask(
     throw new Error("The verdict is READY. There is nothing to follow up.");
   }
   return {
-    created,
+    created: verdictCreated || verificationCreated,
+    verdictCreated,
+    verificationCreated,
     record,
-    ...(verdictRecord && verification ? { verification } : {}),
+    ...(verification ? { verification } : {}),
   };
 }

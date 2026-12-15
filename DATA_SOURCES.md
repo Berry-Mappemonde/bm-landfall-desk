@@ -79,7 +79,9 @@ Named waypoint **Marigot (Saint-Martin)** on the same route.
 
 ## Supplementary context
 
-These pages are **not** case inputs. They do not supply the coordinates, the dates, the zones, or the verdict. They are listed so a reader can see which public pages were set aside when the cases were aligned to the bundle. The same six URLs are copied onto the Ajaccio case as `port_citations` so the panel and `assess-landfall` can show them as ranked citations. They are still not read at runtime.
+These pages are **not** case inputs. They do not supply the coordinates, the dates, the zones, or the verdict. They are listed so a reader can see which public pages were set aside when the cases were aligned to the bundle. `supplementaryContext` in `src/data/landfall_cases.json` is the only copy (`caseId` `ajaccio`). The panel and `assess-landfall` show the items whose `cite` is not false under "Background pages (not used for this verdict)". They are still not read at runtime. The record URL is shown separately as the source used for this verdict.
+
+The Géoplateforme row is an API endpoint with no query (`cite: false`). It stays in this list because it was set aside with the other pages, and it is not shown.
 
 | Page | Publisher |
 | --- | --- |
@@ -87,7 +89,7 @@ These pages are **not** case inputs. They do not supply the coordinates, the dat
 | https://ajaccio-port.cci.corsica/procedure/ | Port d'Ajaccio (CCI de Corse) |
 | https://ajaccio-port.cci.corsica/contacter-la-cci/ | Port d'Ajaccio (CCI de Corse) |
 | https://premar-mediterranee.gouv.fr/uploads/mediterranee/arretes/a3004b33544c479c5308b9c47ed93121.pdf | Préfecture maritime de la Méditerranée |
-| https://data.geopf.fr/geocodage/search | IGN, Base Adresse Nationale |
+| https://data.geopf.fr/geocodage/search | IGN, Base Adresse Nationale. Not shown: API endpoint, `cite: false` |
 | https://www.data.gouv.fr/datasets/base-adresse-nationale | DINUM / IGN |
 
 No open licence is displayed on the port pages or on the préfecture PDF. The BAN dataset page states Licence Ouverte 2.0. None of these pages is read at runtime.

@@ -64,11 +64,6 @@ export interface LandfallCase {
   primary_record: PortRecord;
   hidden_records: PortRecord[];
   uncertainty_profile: UncertaintyProfile;
-  /**
-   * Display-only port pages already stored for this escale. They are not verdict inputs.
-   * Absent when the escale has none beyond the primary record URL.
-   */
-  port_citations?: Array<{ title: string; url: string }>;
 }
 
 export interface Reason {
@@ -84,17 +79,23 @@ export interface AssessmentSource {
   detail: string;
 }
 
-/** 1 official port authority, 2 national hydrographic service, 3 other sources. */
+/** 1 port or public authority (from the web address only), 2 national hydrographic service, 3 other sources. */
 export type CitationRank = 1 | 2 | 3;
 
 export type CitationAuthority = "port_authority" | "hydrographic_service" | "other";
 
-/** A clickable port citation. Rank is the authority class, not a quality score. */
+/** A clickable background page. Rank is the web-address class, not a quality score and not a verdict input. */
 export interface PortCitation {
   url: string;
   title: string;
   rank: CitationRank;
   authority: CitationAuthority;
+}
+
+/** The record page the verdict used. Shown before background pages. */
+export interface VerdictSource {
+  url: string;
+  title: string;
 }
 
 export interface SensorStatus {
@@ -121,7 +122,9 @@ export interface Assessment {
   reasons: Reason[];
   recommendedAction: string;
   sources: AssessmentSource[];
-  /** Port pages, sorted by authority. Empty when none of the URLs can be cited. */
+  /** Record URL used for this verdict. Null when the record has no citable URL. */
+  verdictSource: VerdictSource | null;
+  /** Background pages, not used for the verdict. Sorted by authority. */
   citations: PortCitation[];
   /** Independent of the verdict. Missing sensor data sets the muted badge. */
   sensor: SensorStatus;

@@ -29,9 +29,9 @@ All Jira reads use the official REST API as the current user (`asUser`), so a us
 | Stop zone MRGID | no | Marine Regions MRGID of the stop zone. An unknown stop zone next to a record is a `ZONE_MISMATCH`, as in the PICO rules. |
 | Stop name, Stop zone name | no | Display only. |
 | Record latitude, Record longitude, Record zone MRGID, Record extracted at, Record validated | all five, if any record field is given | `Record extracted at` is an ISO instant (`2026-08-26T11:14:21Z`) or a calendar day, which `parseEvidence` stores as `YYYY-MM-DDT00:00:00Z`. `Record validated` is accepted by `parseBoolean` in `src/domain/evidence.ts` as yes, true, oui, y, 1 or no, false, non, n, 0. A partly filled record is reported, never guessed. |
-| Record id, Record name, Record zone name, Record URL | no | Display and traceability. A record URL becomes a source link and a ranked port citation. |
-| Port citation URLs | no | Space-separated http(s) links. Ranked with the record URL: 1 official port authority, 2 national hydrographic service (SHOM, NOAA), 3 other sources. |
-| Sensor reading | no | A number, or live / measured / observed. Missing, blank, or anything else shows the Muted Sensor / Prediction Only badge. The badge does not change the verdict. |
+| Record id, Record name, Record zone name, Record URL | no | Display and traceability. The record URL is shown first as the source used for this verdict. |
+| Port citation URLs | no | Background pages, not used for the verdict. An entry is a URL, or `URL \| title`, and entries are separated by ` \|\| `. Ranked from the web address only: 1 port or public authority (from the web address only), 2 national hydrographic service (SHOM, NOAA), 3 other sources. Directories and blogs stay at rank 3. |
+| Sensor reading | no | Accepted values are `live`, `measured`, `observed`, or a number with a unit, a UTC time, and a source: `<number> <unit> at <ISO-8601 instant> from <source>`. A bare number is not a reading. Missing, blank, or anything else shows the Muted Sensor / Prediction Only badge. The badge does not change the verdict. |
 
 ## Judge path (under 3 minutes, offline)
 
@@ -43,7 +43,7 @@ npm run typecheck
 
 Node.js 22 or newer (`package.json` `engines`, and `app.runtime.name: nodejs22.x` in `manifest.yml`). No Atlassian account, no Forge CLI, and no network beyond `npm install` are required for this path.
 
-`npm test` is `vitest run`. On this tree it reports **101 tests passed, 7 files**. `npm run typecheck` is `tsc --noEmit` and exits 0. `npm run test:watch` is the same suite under `vitest` (watch mode). There is no other npm script.
+`npm test` is `vitest run`. On this tree it reports **102 tests passed, 7 files**. `npm run typecheck` is `tsc --noEmit` and exits 0. `npm run test:watch` is the same suite under `vitest` (watch mode). There is no other npm script.
 
 The tests run the PICO vectors, the parsing of fields, description and property, the assessment of arbitrary inputs (including 300 pseudo-random ones checked against the PICO evaluator), port citation ranking, the muted-sensor badge, the panel and the Rovo action against a fake Jira client, the subtask and seed flows, and the manifest.
 
@@ -193,7 +193,7 @@ Forge resolves function handlers relative to `src/`.
 | `src/data/landfall_cases.json` | The two example escales, the bundle provenance, and supplementary context |
 | `src/data/evaluator_test_vectors.json` | The PICO golden vectors, byte-identical to the upstream file |
 | `src/domain/evaluator.ts` | Haversine, age, the verdict rules, and `assessEvidence` for any evidence |
-| `src/domain/citations.ts` | Port citation rank (1 port authority, 2 hydrographic service, 3 other) and the muted-sensor badge. No Forge import and no `fetch` |
+| `src/domain/citations.ts` | Background-page rank (1 port or public authority from the web address only, 2 hydrographic service, 3 other) and the muted-sensor badge. No Forge import and no `fetch` |
 | `src/domain/evidence.ts` | Reading evidence from the issue property, labelled fields and description (ADF), parsing and validation |
 | `src/domain/types.ts` | Shared types |
 | `src/domain/cases.ts` | Loads the bundle clock and the two examples, and their form prefill |
@@ -205,7 +205,7 @@ Forge resolves function handlers relative to `src/`.
 | `src/seed.ts` | Optional, idempotent creation of the two example issues, as the app |
 | `src/actions.ts` | Idempotent subtask creation, as the current user. KVS key `bm.landfall.subtask.<issueId>.<verdict>` with the verdict lowercased and `_` turned into `-` (`needs-review`, `blocked`), plus `bm.landfall.subtask.<issueId>.human-verification` when the sensor is muted |
 | `src/rovo.ts` | Read-only `assess-landfall` for the agent and the MCP tool. Ignores any clock supplied by the model |
-| `src/frontend/index.tsx` | UI Kit panel: verdict, muted-sensor badge, ranked citation links, reasons, optional graph comments, evidence form, example buttons |
+| `src/frontend/index.tsx` | UI Kit panel: verdict, muted-sensor badge, verdict source, background-page links, reasons, optional graph comments, evidence form, example buttons |
 | `tests/` | PICO vectors; evidence parsing; arbitrary-input assessment; panel, Rovo action, subtask and seed against a fake Jira; manifest |
 | `docs/J1_CHECKLIST.md` | Manual Atlassian steps for the association |
 

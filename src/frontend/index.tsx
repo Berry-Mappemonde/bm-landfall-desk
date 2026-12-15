@@ -34,8 +34,10 @@ interface SaveResponse {
 interface SubtaskResponse {
   ok: boolean;
   created?: boolean;
+  verdictCreated?: boolean;
+  verificationCreated?: boolean;
   error?: string;
-  record?: { issueKey: string };
+  record?: { issueKey: string; verdict?: string };
   verification?: { issueKey: string };
 }
 
@@ -99,15 +101,8 @@ const App = () => {
       const response = (await invoke("createSubtask")) as SubtaskResponse;
       if (!response.ok) {
         setNotice(response.error ?? "Subtask creation failed.");
-      } else if (response.created) {
-        const verification = response.verification?.issueKey;
-        setNotice(
-          verification
-            ? `Subtask ${response.record?.issueKey ?? ""} created. Human verification ${verification} created.`
-            : `Subtask ${response.record?.issueKey ?? ""} created.`,
-        );
       } else {
-        setNotice(`Subtask ${response.record?.issueKey ?? ""} already exists for this verdict.`);
+        setNotice(subtaskNotice(response));
       }
     } catch {
       setNotice("Subtask creation failed.");
@@ -260,11 +255,16 @@ const AssessmentCard = (props: {
           {reason.code}: {reason.detail}
         </Text>
       ))}
+      {assessment.verdictSource ? (
+        <Stack space="space.100">
+          <Text>Source used for this verdict</Text>
+          <Link href={assessment.verdictSource.url}>{assessment.verdictSource.title}</Link>
+        </Stack>
+      ) : null}
       {assessment.citations.length ? (
         <Stack space="space.100">
           <Text>
-            Port citations by authority: 1 official port authority, 2 national hydrographic service, 3
-            other sources.
+            Background pages (not used for this verdict). Ranked from the web address only: 1 port or public authority (from the web address only), 2 national hydrographic service, 3 other sources.
           </Text>
           {assessment.citations.map((citation) => (
             <Link key={citation.url} href={citation.url}>
@@ -343,6 +343,29 @@ const GraphContextCard = (props: { graph: PanelState["graph"] }) => {
     </Stack>
   );
 };
+
+/** One sentence per subtask, from that subtask's own created flag. */
+function subtaskNotice(response: SubtaskResponse): string {
+  const lines: string[] = [];
+  const followUp = response.record && response.record.verdict !== "HUMAN_VERIFICATION" ? response.record : undefined;
+  if (followUp) {
+    lines.push(
+      response.verdictCreated
+        ? `Subtask ${followUp.issueKey} created.`
+        : `Subtask ${followUp.issueKey} already exists for this verdict.`,
+    );
+  }
+  const verification =
+    response.verification ?? (response.record?.verdict === "HUMAN_VERIFICATION" ? response.record : undefined);
+  if (verification) {
+    lines.push(
+      response.verificationCreated
+        ? `Human verification ${verification.issueKey} created.`
+        : `Human verification ${verification.issueKey} already exists.`,
+    );
+  }
+  return lines.join(" ");
+}
 
 function fieldsOf(state: PanelState): FormValues {
   return "fields" in state.result ? ({ ...state.result.fields } as FormValues) : {};

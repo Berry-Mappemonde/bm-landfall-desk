@@ -69,6 +69,8 @@ describe("createRecommendedSubtask", () => {
     };
     const first = await createRecommendedSubtask({ parentIssueId: "20020" }, deps);
     expect(first.created).toBe(true);
+    expect(first.verdictCreated).toBe(true);
+    expect(first.verificationCreated).toBe(true);
     expect(first.record).toMatchObject({ issueKey: "LAND-21", verdict: "BLOCKED", parentIssueId: "20020" });
     expect(first.record.idempotencyKey).toBe("bm.landfall.subtask.20020.blocked");
 
@@ -88,6 +90,8 @@ describe("createRecommendedSubtask", () => {
 
     const second = await createRecommendedSubtask({ parentIssueId: "20020" }, deps);
     expect(second.created).toBe(false);
+    expect(second.verdictCreated).toBe(false);
+    expect(second.verificationCreated).toBe(false);
     expect(second.record.idempotencyKey).toBe("bm.landfall.subtask.20020.blocked");
     expect(deps.client.calls.filter((call: RecordedCall) => call.method === "POST")).toHaveLength(2);
   });
@@ -102,7 +106,7 @@ describe("createRecommendedSubtask", () => {
       "Record zone MRGID: 5677",
       "Record extracted at: 2026-08-26T11:14:21Z",
       "Record validated: yes",
-      "Sensor reading: 1.2",
+      "Sensor reading: 1.2 kn at 2026-08-26T11:14:21Z from AIS",
     ];
     const store = { get: async () => undefined, set: async () => undefined };
     await expect(createRecommendedSubtask({ parentIssueId: "20020" }, { client: subtaskClient(ready), store, now: () => NOW })).rejects.toThrow(
@@ -134,7 +138,9 @@ describe("createRecommendedSubtask", () => {
     };
     const created = await createRecommendedSubtask({ parentIssueId: "20020" }, deps);
     expect(created.created).toBe(true);
-    expect(created.verification).toBeUndefined();
+    expect(created.verdictCreated).toBe(false);
+    expect(created.verificationCreated).toBe(true);
+    expect(created.verification?.issueKey).toBe("LAND-21");
     expect(created.record).toMatchObject({
       issueKey: "LAND-21",
       verdict: "HUMAN_VERIFICATION",
@@ -149,7 +155,38 @@ describe("createRecommendedSubtask", () => {
 
     const again = await createRecommendedSubtask({ parentIssueId: "20020" }, deps);
     expect(again.created).toBe(false);
+    expect(again.verificationCreated).toBe(false);
     expect(client.calls.filter((call: RecordedCall) => call.method === "POST")).toHaveLength(1);
+  });
+
+  it("reports an existing verdict subtask separately from a new verification subtask", async () => {
+    const store = new Map<string, SubtaskRecord>();
+    store.set("bm.landfall.subtask.20020.blocked", {
+      parentIssueId: "20020",
+      issueId: "20021",
+      issueKey: "LAND-21",
+      verdict: "BLOCKED",
+      idempotencyKey: "bm.landfall.subtask.20020.blocked",
+    });
+    const client = subtaskClient(MARIGOT);
+    const created = await createRecommendedSubtask(
+      { parentIssueId: "20020" },
+      {
+        client,
+        store: { get: async (key: string) => store.get(key), set: async (key: string, value: SubtaskRecord) => void store.set(key, value) },
+        now: () => NOW,
+      },
+    );
+    expect(created.created).toBe(true);
+    expect(created.verdictCreated).toBe(false);
+    expect(created.verificationCreated).toBe(true);
+    expect(created.record.issueKey).toBe("LAND-21");
+    expect(created.verification?.issueKey).toBe("LAND-21");
+    const posts = client.calls.filter((call: RecordedCall) => call.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect((posts[0].body as { fields: { summary: string } }).fields.summary).toBe(
+      "[Landfall human verification] Marigot arrival",
+    );
   });
 });
 
