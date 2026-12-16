@@ -51,11 +51,13 @@ Only one of `issueKey` or `caseId` is used. If neither is provided, the action r
       { "id": "6f5fe17a-0790-433a-bf93-ccf1caa83212", "title": "Ajaccio (official record)", "url": "https://www.douane.gouv.fr/...", "detail": "id 6f5fe17a-0790-433a-bf93-ccf1caa83212; lat 41.9263991, lon 8.7376029; extracted_at 2026-08-26T11:14:21Z; validated true; zone MRGID 5677 (France)" }
     ],
     "citations": [
-      { "url": "https://ajaccio-port.cci.corsica/procedure/", "title": "Procédures", "rank": 1, "authority": "port_authority" },
-      { "url": "https://ajaccio-port.cci.corsica/acteurs-portuaires/", "title": "Acteurs portuaires", "rank": 1, "authority": "port_authority" },
-      { "url": "https://www.shom.fr/", "title": "SHOM", "rank": 2, "authority": "hydrographic_service" },
-      { "url": "https://www.noaa.gov/", "title": "NOAA", "rank": 2, "authority": "hydrographic_service" },
-      { "url": "https://www.douane.gouv.fr/...", "title": "douane.gouv.fr", "rank": 3, "authority": "other" }
+      { "url": "https://ajaccio-port.cci.corsica/acteurs-portuaires/", "title": "Port d'Ajaccio — acteurs portuaires", "rank": 1, "authority": "port_authority" },
+      { "url": "https://ajaccio-port.cci.corsica/procedure/", "title": "Port d'Ajaccio — procédures", "rank": 1, "authority": "port_authority" },
+      { "url": "https://ajaccio-port.cci.corsica/contacter-la-cci/", "title": "Port d'Ajaccio — contact", "rank": 1, "authority": "port_authority" },
+      { "url": "https://premar-mediterranee.gouv.fr/uploads/mediterranee/arretes/a3004b33544c479c5308b9c47ed93121.pdf", "title": "Arrêté préfectoral n° 286/2026", "rank": 3, "authority": "other" },
+      { "url": "https://data.geopf.fr/geocodage/search", "title": "Géoplateforme / BAN address index", "rank": 3, "authority": "other" },
+      { "url": "https://www.data.gouv.fr/datasets/base-adresse-nationale", "title": "Base Adresse Nationale", "rank": 3, "authority": "other" },
+      { "url": "https://www.douane.gouv.fr/particuliers/vous-naviguez/vous-naviguez-en-provenance-ou-destination-dun-pays-non-membre-de", "title": "Ajaccio (official record)", "rank": 3, "authority": "other" }
     ],
     "sensor": { "muted": true, "badge": "Muted Sensor / Prediction Only" }
   },
@@ -194,7 +196,7 @@ The first source that provides a field wins. The panel reports a count per origi
 - **Gap**: 0.8 km (unrounded 0.804743 km)
 - **Age**: 102 days (record extracted 2026-08-26T11:14:21Z, clock 2026-12-06)
 - **Zone match**: true (both MRGID 5677, French EEZ)
-- **Citations**: 7 total — 3 port authority (CCI Ajaccio), 1 hydrographic (SHOM), 3 other (Douane, Géoplateforme, BAN)
+- **Citations**: 7 total — 3 port authority (CCI Ajaccio), 4 other (préfecture maritime, Géoplateforme, BAN, Douane)
 - **Sensor**: muted (no reading in example) → badge shown
 
 ### Marigot (`caseId: "marigot"`)
