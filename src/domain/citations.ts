@@ -5,12 +5,12 @@ import type { CitationAuthority, CitationRank, PortCitation, SensorStatus } from
  *
  * Authority is decided from the URL only. Nothing is fetched, and a citation
  * has no separate known official site (`official_site` in the modules below).
- * Rank 1 is a port or public authority (from the web address only). The host
- * patterns are copied from Blue-Intelligence-V3
- * `backend/app/services/capitaineries_v3/authority.py` (`_PORT_AUTHORITY`,
- * `gov` / `mil` suffixes, `_GOVERNMENT_LABELS`) and
- * `backend/app/services/marinas_v3/authority.py` (`_AUTHORITY_LABEL`,
- * `_GOVERNMENT`, `_under(host, "gouv.qc.ca")`).
+ * Rank 1 is a public-authority host from the web address only: the government
+ * suffixes already copied from Blue-Intelligence-V3
+ * `backend/app/services/capitaineries_v3/authority.py` (`gov`, `mil`,
+ * `_GOVERNMENT_LABELS`) and `backend/app/services/marinas_v3/authority.py`
+ * (`_GOVERNMENT`, `_under(host, "gouv.qc.ca")`). A registrable name that only
+ * looks like a port (`port-of-example.com`, `mairie-paris.fr`) is not rank 1.
  * Rank 2 is a national hydrographic service those modules already name
  * (SHOM, NOAA). A NOAA host stays rank 2 even though it is also a `.gov` host.
  * Directories and blogs use the exclusion lists from both modules and stay
@@ -24,23 +24,6 @@ const RANK: Record<CitationAuthority, CitationRank> = {
   hydrographic_service: 2,
   other: 3,
 };
-
-/** Registrable label, same cut as `classify_office_source` (example.co.uk → example). */
-const COMPOUND_SUFFIX = new Set(["ac", "co", "com", "net", "org"]);
-
-/**
- * Port-authority registrable domain. Copied from `_PORT_AUTHORITY`
- * (`capitaineries_v3/authority.py`).
- */
-const PORT_AUTHORITY =
-  /^(?:port-?authority(?:-[a-z-]+)?|port-?(?:autonome|de|of)-?[a-z-]+|[a-z-]+-?(?:port-?authority|harbou?r-?master|capitainerie)|(?:capitainerie|mairie|ville|municipalit[eé]|municipality|cci|harbou?r-?master)(?:-[a-z-]+)?|(?:autoridad-?portuaria|autoridade-?portu[aá]ria)(?:-?[a-z-]+)?)$/;
-
-/**
- * Port-authority registrable domain. Copied from `_AUTHORITY_LABEL`
- * (`marinas_v3/authority.py`).
- */
-const AUTHORITY_LABEL =
-  /^(?:cci(?:-[a-z0-9-]+)?|capitainerie(?:-[a-z0-9-]+)?|(?:port-?authority|ports?-de|grand-port|mairie|municipalit[ey]|ayuntamiento|autoridad-portuaria)-[a-z0-9-]+|port-?authority|autoridad-portuaria|ports?de[a-z0-9]+)$/;
 
 /** Words the README and this module both accept as a live reading, with no number. */
 const LIVE_READING = new Set(["live", "measured", "observed"]);
@@ -121,20 +104,6 @@ export function publisherHost(url: string): string {
   }
 }
 
-function registrableLabel(host: string): string {
-  const labels = host.split(".").filter(Boolean);
-  const countrySuffix = labels.length >= 2 && labels[labels.length - 1].length === 2;
-  const compound = labels.length >= 3 && countrySuffix && COMPOUND_SUFFIX.has(labels[labels.length - 2]);
-  if (compound) {
-    return labels[labels.length - 3];
-  }
-  return labels.length >= 2 ? labels[labels.length - 2] : "";
-}
-
-function isPortAuthorityLabel(label: string): boolean {
-  return PORT_AUTHORITY.test(label) || AUTHORITY_LABEL.test(label);
-}
-
 /** SHOM and NOAA, the hydrographic hosts already named in the marina authority classifier. */
 export function isHydrographicHost(host: string): boolean {
   return host === "shom.fr" || host.endsWith(".shom.fr") || host === "noaa.gov" || host.endsWith(".noaa.gov");
@@ -190,7 +159,7 @@ export function citationAuthority(url: string): CitationAuthority | undefined {
   if (isHydrographicHost(host)) {
     return "hydrographic_service";
   }
-  if (isGovernmentHost(host) || isPortAuthorityLabel(registrableLabel(host))) {
+  if (isGovernmentHost(host)) {
     return "port_authority";
   }
   return "other";

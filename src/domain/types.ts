@@ -79,7 +79,7 @@ export interface AssessmentSource {
   detail: string;
 }
 
-/** 1 port or public authority (from the web address only), 2 national hydrographic service, 3 other sources. */
+/** 1 public-authority host (gov, mil, gouv), 2 national hydrographic service, 3 other sources. */
 export type CitationRank = 1 | 2 | 3;
 
 export type CitationAuthority = "port_authority" | "hydrographic_service" | "other";

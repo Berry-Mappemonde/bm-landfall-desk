@@ -40,15 +40,15 @@ describe("port citation authority", () => {
     ]);
     expect(ranked.map((citation) => [citation.rank, citation.authority, citation.url])).toEqual([
       [1, "port_authority", ANGUILLA],
-      [1, "port_authority", AJACCIO_PROCEDURE],
       [1, "port_authority", DOUANE],
-      [1, "port_authority", AJACCIO_CCI],
       [2, "hydrographic_service", NOAA],
       [2, "hydrographic_service", SHOM],
+      [3, "other", AJACCIO_PROCEDURE],
+      [3, "other", AJACCIO_CCI],
       [3, "other", WIKIPEDIA],
       [3, "other", BLOG],
     ]);
-    expect(ranked[1]?.title).toBe("Procédures");
+    expect(ranked.find((citation) => citation.url === AJACCIO_PROCEDURE)?.title).toBe("Procédures");
     expect(ranked.find((citation) => citation.url === DOUANE)?.title).toContain("douane.gouv.fr");
   });
 
@@ -65,8 +65,8 @@ describe("port citation authority", () => {
       {
         url: AJACCIO_CCI,
         title: "Kept",
-        rank: 1,
-        authority: "port_authority",
+        rank: 3,
+        authority: "other",
       },
     ]);
     expect(publisherHost("https://user:pass@shom.fr/secret")).toBe("");
@@ -76,9 +76,10 @@ describe("port citation authority", () => {
     expect(citationAuthority("https://premar-mediterranee.gouv.fr/arretes/a.pdf")).toBe("port_authority");
     expect(citationAuthority("https://www.navy.mil/")).toBe("port_authority");
     expect(citationAuthority("https://www.gouv.qc.ca/")).toBe("port_authority");
-    expect(citationAuthority("https://www.port-of-spam.com")).toBe("port_authority");
-    expect(citationAuthority("https://www.mairie-paris.fr")).toBe("port_authority");
-    expect(citationAuthority("https://port-de-plaisance-example.com")).toBe("port_authority");
+    expect(citationAuthority("https://www.port-of-spam.com")).toBe("other");
+    expect(citationAuthority("https://www.mairie-paris.fr")).toBe("other");
+    expect(citationAuthority("https://port-de-plaisance-example.com")).toBe("other");
+    expect(citationAuthority(AJACCIO_CCI)).toBe("other");
     expect(citationAuthority("https://www.navily.com/port")).toBe("other");
     expect(citationAuthority("https://example.com/blogs/note")).toBe("other");
   });
@@ -160,7 +161,16 @@ describe("built-in cases and assess-landfall", () => {
     const result = evaluateLandfall(ajaccio!, NOW);
     expect(result.verdict).toBe("READY");
     expect(result.verdictSource).toEqual({ url: DOUANE, title: "Ajaccio" });
-    expect(result.citations.map((citation) => citation.url)).toEqual(shown.map((item) => item.url));
+    expect(result.citations.map((citation) => citation.url).sort()).toEqual(shown.map((item) => item.url).sort());
+    expect(result.citations.map((citation) => [citation.rank, citation.authority])).toEqual([
+      [1, "port_authority"],
+      [1, "port_authority"],
+      [3, "other"],
+      [3, "other"],
+      [3, "other"],
+    ]);
+    expect(result.citations[0]?.url).toContain("premar-mediterranee.gouv.fr");
+    expect(result.citations[1]?.url).toBe("https://www.data.gouv.fr/datasets/base-adresse-nationale");
     expect(result.citations.map((citation) => citation.url)).not.toContain(DOUANE);
     expect(result.citations.map((citation) => citation.url)).not.toContain(geocode);
     expect(result.citations.find((citation) => citation.url.includes("premar-mediterranee"))).toMatchObject({
@@ -212,7 +222,11 @@ describe("built-in cases and assess-landfall", () => {
     expect(ajaccio.readOnly).toBe(true);
     expect(ajaccio.assessment.verdict).toBe("READY");
     expect(ajaccio.assessment.verdictSource).toMatchObject({ url: DOUANE });
-    expect(ajaccio.assessment.citations[0]).toMatchObject({ rank: 1, url: AJACCIO_CCI });
+    expect(ajaccio.assessment.citations[0]).toMatchObject({
+      rank: 1,
+      url: "https://premar-mediterranee.gouv.fr/uploads/mediterranee/arretes/a3004b33544c479c5308b9c47ed93121.pdf",
+    });
+    expect(ajaccio.assessment.citations.find((citation) => citation.url === AJACCIO_CCI)).toMatchObject({ rank: 3 });
     expect(ajaccio.assessment.citations.some((citation) => citation.url === DOUANE)).toBe(false);
     expect(ajaccio.assessment.sensor.badge).toBe(MUTED_SENSOR_BADGE);
     expect(marigot.readOnly).toBe(true);
@@ -228,7 +242,7 @@ describe("the issue panel renders both", () => {
     const ui = readFileSync("src/frontend/index.tsx", "utf8");
     expect(ui).toContain("Source used for this verdict");
     expect(ui).toContain("Background pages (not used for this verdict)");
-    expect(ui).toContain("port or public authority (from the web address only)");
+    expect(ui).toContain("public-authority host (gov, mil, gouv)");
     expect(ui).toContain("assessment.verdictSource.url");
     expect(ui).toContain("assessment.citations.map((citation) => (");
     expect(ui).toContain("<Link key={citation.url} href={citation.url}>");

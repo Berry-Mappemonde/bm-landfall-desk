@@ -30,7 +30,7 @@ All Jira reads use the official REST API as the current user (`asUser`), so a us
 | Stop name, Stop zone name | no | Display only. |
 | Record latitude, Record longitude, Record zone MRGID, Record extracted at, Record validated | all five, if any record field is given | `Record extracted at` is an ISO instant (`2026-08-26T11:14:21Z`) or a calendar day, which `parseEvidence` stores as `YYYY-MM-DDT00:00:00Z`. `Record validated` is accepted by `parseBoolean` in `src/domain/evidence.ts` as yes, true, oui, y, 1 or no, false, non, n, 0. A partly filled record is reported, never guessed. |
 | Record id, Record name, Record zone name, Record URL | no | Display and traceability. The record URL is shown first as the source used for this verdict. |
-| Port citation URLs | no | Background pages, not used for the verdict. An entry is a URL, or `URL \| title`, and entries are separated by ` \|\| `. Ranked from the web address only: 1 port or public authority (from the web address only), 2 national hydrographic service (SHOM, NOAA), 3 other sources. Directories and blogs stay at rank 3. |
+| Port citation URLs | no | Background pages, not used for the verdict. An entry is a URL, or `URL \| title`, and entries are separated by ` \|\| `. Ranked from the web address only: 1 public-authority host (`gov`, `mil`, `gouv`, `gob`, `govt`, `gouv.qc.ca`), 2 national hydrographic service (SHOM, NOAA), 3 other sources. A domain that only looks like a port is rank 3. Directories and blogs stay at rank 3. |
 | Sensor reading | no | Accepted values are `live`, `measured`, `observed`, or a number with a unit, a UTC time, and a source: `<number> <unit> at <ISO-8601 instant> from <source>`. A bare number is not a reading. Missing, blank, or anything else shows the Muted Sensor / Prediction Only badge. The badge does not change the verdict. |
 
 ## Judge path (under 3 minutes, offline)
@@ -193,7 +193,7 @@ Forge resolves function handlers relative to `src/`.
 | `src/data/landfall_cases.json` | The two example escales, the bundle provenance, and supplementary context |
 | `src/data/evaluator_test_vectors.json` | The PICO golden vectors, byte-identical to the upstream file |
 | `src/domain/evaluator.ts` | Haversine, age, the verdict rules, and `assessEvidence` for any evidence |
-| `src/domain/citations.ts` | Background-page rank (1 port or public authority from the web address only, 2 hydrographic service, 3 other) and the muted-sensor badge. No Forge import and no `fetch` |
+| `src/domain/citations.ts` | Background-page rank (1 public-authority host, 2 hydrographic service, 3 other) and the muted-sensor badge. No Forge import and no `fetch` |
 | `src/domain/evidence.ts` | Reading evidence from the issue property, labelled fields and description (ADF), parsing and validation |
 | `src/domain/types.ts` | Shared types |
 | `src/domain/cases.ts` | Loads the bundle clock and the two examples, and their form prefill |

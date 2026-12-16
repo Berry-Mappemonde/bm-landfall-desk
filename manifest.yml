@@ -60,7 +60,7 @@ modules:
         Report the verdict, the assessment clock, every reason, the gap when one is present, the missing or
         stale evidence, the recommended action, and the source used for this verdict before any background
         pages. Background pages are not used for the verdict. Rank them from the web address only
-        (1 port or public authority (from the web address only), 2 national hydrographic service, 3 other sources).
+        (1 public-authority host such as gov, mil or gouv, 2 national hydrographic service, 3 other sources).
         When the Muted Sensor / Prediction Only badge is present, say that a person must verify the
         prediction. Do not create that verification subtask: the issue panel does.
         If the action reports incomplete evidence, list exactly

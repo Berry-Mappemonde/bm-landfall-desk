@@ -264,7 +264,7 @@ const AssessmentCard = (props: {
       {assessment.citations.length ? (
         <Stack space="space.100">
           <Text>
-            Background pages (not used for this verdict). Ranked from the web address only: 1 port or public authority (from the web address only), 2 national hydrographic service, 3 other sources.
+            Background pages (not used for this verdict). Ranked from the web address only: 1 public-authority host (gov, mil, gouv), 2 national hydrographic service, 3 other sources.
           </Text>
           {assessment.citations.map((citation) => (
             <Link key={citation.url} href={citation.url}>
