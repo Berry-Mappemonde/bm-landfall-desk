@@ -170,7 +170,7 @@ describe("built-in cases and assess-landfall", () => {
     expect(shown.some((item) => item.url === geocode)).toBe(false);
     const result = evaluateLandfall(ajaccio!, NOW);
     expect(result.verdict).toBe("READY");
-    expect(result.verdictSource).toEqual({ url: DOUANE, title: "Ajaccio" });
+    expect(result.verdictSource).toEqual({ url: DOUANE, title: "Ajaccio", host: "douane.gouv.fr" });
     expect(result.citations.map((citation) => citation.url).sort()).toEqual(shown.map((item) => item.url).sort());
     expect(result.citations.map((citation) => [citation.rank, citation.authority])).toEqual([
       [1, "public_authority"],
@@ -205,7 +205,7 @@ describe("built-in cases and assess-landfall", () => {
   it("shows the Marigot record as the verdict source and keeps BLOCKED", () => {
     const marigot = evaluateLandfall(landfallCases.find((item) => item.id === "marigot")!, NOW);
     expect(marigot.verdict).toBe("BLOCKED");
-    expect(marigot.verdictSource).toEqual({ url: ANGUILLA, title: "Road Bay" });
+    expect(marigot.verdictSource).toEqual({ url: ANGUILLA, title: "Road Bay", host: "gov.uk" });
     expect(marigot.citations).toEqual([]);
     expect(marigot.sensor.badge).toBeNull();
   });
@@ -287,6 +287,14 @@ describe("the panel shows the rank class in words", () => {
     expect(ui).toContain('public_authority: "Public authority"');
     expect(ui).toContain('hydrographic_service: "Hydrographic service"');
     expect(ui).toContain('other: "Other source"');
+  });
+});
+
+describe("the verdict source link names its host", () => {
+  it("labels the record link with its host and does not list the same URL again", () => {
+    const ui = readFileSync("src/frontend/index.tsx", "utf8");
+    expect(ui).toContain("{`${assessment.verdictSource.title}, official record (${assessment.verdictSource.host})`}");
+    expect(ui).toContain("source.url && source.url !== assessment.verdictSource?.url ? (");
   });
 });
 

@@ -1,5 +1,5 @@
 import catalogue from "../data/landfall_cases.json";
-import { citationAuthority, rankPortCitations, sensorStatus } from "./citations";
+import { citationAuthority, publisherHost, rankPortCitations, sensorStatus } from "./citations";
 import { evidenceFromCase } from "./evidence";
 import type {
   Assessment,
@@ -292,7 +292,8 @@ function verdictSourceOf(evidence: LandfallEvidence): VerdictSource | null {
     return null;
   }
   const title = record.name.trim();
-  return { url, title: title ? title : url };
+  const host = publisherHost(url).replace(/^www\./, "");
+  return { url, title: title ? title : url, host };
 }
 
 /** Background pages only. The verdict source is omitted so it is not shown twice. */

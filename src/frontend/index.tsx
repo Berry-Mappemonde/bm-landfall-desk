@@ -265,7 +265,9 @@ const AssessmentCard = (props: {
       {assessment.verdictSource ? (
         <Stack space="space.100">
           <Text>Source used for this verdict</Text>
-          <Link href={assessment.verdictSource.url}>{assessment.verdictSource.title}</Link>
+          <Link href={assessment.verdictSource.url}>
+            {`${assessment.verdictSource.title}, official record (${assessment.verdictSource.host})`}
+          </Link>
         </Stack>
       ) : null}
       {assessment.citations.length ? (
@@ -281,7 +283,7 @@ const AssessmentCard = (props: {
         </Stack>
       ) : null}
       {assessment.sources.map((source) =>
-        source.url ? (
+        source.url && source.url !== assessment.verdictSource?.url ? (
           <Link key={source.id} href={source.url}>
             {source.title}
           </Link>

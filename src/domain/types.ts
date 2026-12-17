@@ -96,6 +96,8 @@ export interface PortCitation {
 export interface VerdictSource {
   url: string;
   title: string;
+  /** Web host of the record page, without `www.`, so the reader sees where the link goes. */
+  host: string;
 }
 
 export interface SensorStatus {
