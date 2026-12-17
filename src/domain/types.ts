@@ -79,6 +79,27 @@ export interface AssessmentSource {
   detail: string;
 }
 
+/** 1 public-authority host (gov, mil, gouv), 2 national hydrographic service, 3 other sources. */
+export type CitationRank = 1 | 2 | 3;
+
+export type CitationAuthority = "public_authority" | "hydrographic_service" | "other";
+
+/** A clickable background page. Rank is the web-address class, not a quality score and not a verdict input. */
+export interface PortCitation {
+  url: string;
+  title: string;
+  rank: CitationRank;
+  authority: CitationAuthority;
+}
+
+/** The record page the verdict used. Shown before background pages. */
+export interface VerdictSource {
+  url: string;
+  title: string;
+  /** Web host of the record page, without `www.`, so the reader sees where the link goes. */
+  host: string;
+}
+
 export interface Assessment {
   caseId: string;
   name: string;
@@ -96,6 +117,10 @@ export interface Assessment {
   reasons: Reason[];
   recommendedAction: string;
   sources: AssessmentSource[];
+  /** Record URL used for this verdict. Null when the record has no citable URL. */
+  verdictSource: VerdictSource | null;
+  /** Background pages, not used for the verdict. Sorted by authority. */
+  citations: PortCitation[];
 }
 
 export interface Thresholds {
@@ -155,4 +180,6 @@ export interface LandfallEvidence {
     validated: boolean;
     url?: string;
   };
+  /** Extra port pages entered on the issue. The record URL is cited separately. */
+  citations?: Array<{ url: string; title?: string }>;
 }

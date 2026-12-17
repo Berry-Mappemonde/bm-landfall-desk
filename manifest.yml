@@ -17,10 +17,9 @@ modules:
       function: assess-landfall-fn
       actionVerb: GET
       description: >
-        Read-only. Reads a Jira issue as the invoking user and returns the
-        READY, NEEDS_REVIEW or BLOCKED landfall verdict for the evidence on it,
-        with reasons and recommended action, or what is missing. Creates or
-        updates nothing.
+        Read-only. Returns the landfall verdict for a Jira issue, with reasons,
+        the verdict source and background citations. Creates or updates
+        nothing.
       inputs:
         issueKey:
           title: Jira issue key
@@ -58,7 +57,11 @@ modules:
         The action is read-only. Never invent coordinates, dates, distances, zones, record ids, or sources,
         and never pass a date: the assessment clock is set by the server.
         Report the verdict, the assessment clock, every reason, the gap when one is present, the missing or
-        stale evidence, and the recommended action. If the action reports incomplete evidence, list exactly
+        stale evidence, the recommended action, and the source used for this verdict before any background
+        pages. Background pages are not used for the verdict. Name each page's class from the web address
+        only, in words, not as a number: public authority (a gov, mil or gouv host; this is not the port
+        authority), national hydrographic service, or other source.
+        If the action reports incomplete evidence, list exactly
         what is missing and where to add it (the Landfall Desk issue panel form, or description lines);
         do not guess a verdict.
         Only if the user asks for a built-in example, pass caseId ajaccio or marigot.

@@ -1,4 +1,5 @@
 import catalogue from "../data/landfall_cases.json";
+import { citationAuthority, publisherHost, rankPortCitations } from "./citations";
 import { evidenceFromCase } from "./evidence";
 import type {
   Assessment,
@@ -10,6 +11,7 @@ import type {
   Reason,
   ReasonCode,
   Verdict,
+  VerdictSource,
 } from "./types";
 
 /** Same radius as bm-harbor-spatial (`earth_radius_km` in the bundle). */
@@ -204,6 +206,8 @@ export function assessEvidence(
     reasons,
     recommendedAction: recommendedAction(evaluation.verdict, evaluation.reasons),
     sources: evidenceSources(evidence),
+    verdictSource: verdictSourceOf(evidence),
+    citations: rankPortCitations(backgroundPages(evidence)),
   };
 }
 
@@ -277,6 +281,24 @@ function recommendedAction(verdict: Verdict, reasons: ReasonCode[]): string {
     sentences.push("The record date is missing, unparsable, or after the reference date.");
   }
   return sentences.join(" ");
+}
+
+/** The record URL, when it is a page we can cite. It is not mixed into the background list. */
+function verdictSourceOf(evidence: LandfallEvidence): VerdictSource | null {
+  const record = evidence.record;
+  const url = record?.url?.trim() ?? "";
+  if (!record || !url || !citationAuthority(url)) {
+    return null;
+  }
+  const title = record.name.trim();
+  const host = publisherHost(url).replace(/^www\./, "");
+  return { url, title: title ? title : url, host };
+}
+
+/** Background pages only. The verdict source is omitted so it is not shown twice. */
+function backgroundPages(evidence: LandfallEvidence): Array<{ url: string; title?: string }> {
+  const source = verdictSourceOf(evidence)?.url;
+  return (evidence.citations ?? []).filter((page) => page.url.trim() !== source);
 }
 
 /** Sources of evidence read from a Jira issue: the entered values, with the record URL when one was given. */
