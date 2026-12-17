@@ -1,3 +1,8 @@
+---
+name: assess-landfall
+description: Read-only landfall verdict (READY, NEEDS_REVIEW or BLOCKED) for a Jira issue from the BM Landfall Desk Forge app. Use when a user asks whether the port call (landfall) on a Jira issue is ready for validation, why it is blocked, or which source the verdict used. Call the assess-landfall action with an issue key, or with caseId ajaccio or marigot for a built-in example.
+---
+
 # BM Landfall Desk — `assess-landfall` Skill
 
 **App**: `bm-landfall-desk` (Forge app, `ari:cloud:ecosystem::app/1b08a3a4-e569-4157-a084-4c6bdd3b472e`)
