@@ -381,10 +381,12 @@ function parseCitationField(text: string | undefined): Array<{ url: string; titl
   }
   const pages: Array<{ url: string; title?: string }> = [];
   for (const chunk of text.split(/\s+\|\|\s+/)) {
-    const separated = chunk.split(/\s+\|\s+/, 2);
-    if (separated.length === 2 && /^https?:\/\//i.test(separated[0].trim())) {
-      const url = separated[0].trim();
-      const title = separated[1].trim();
+    const separator = /\s+\|\s+/.exec(chunk);
+    const head = separator ? chunk.slice(0, separator.index) : "";
+    if (separator && /^https?:\/\//i.test(head.trim())) {
+      const url = head.trim();
+      // Only the first " | " separates the URL. A title may itself contain " | ".
+      const title = chunk.slice(separator.index + separator[0].length).trim();
       pages.push(title ? { url, title } : { url });
       continue;
     }

@@ -170,6 +170,24 @@ describe("parseEvidence", () => {
     }
   });
 
+  it("keeps a citation title that itself contains \" | \"", () => {
+    const parsed = parseEvidence({
+      ...BASE,
+      citation_urls:
+        "https://www.shom.fr/ | SHOM | Service hydrographique || https://example.org/a | Page A || https://example.org/b",
+    });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.evidence.citations).toEqual([
+        { url: "https://www.shom.fr/", title: "SHOM | Service hydrographique" },
+        { url: "https://example.org/a", title: "Page A" },
+        { url: "https://example.org/b" },
+      ]);
+      const again = parseEvidence(evidenceToFields(parsed.evidence));
+      expect(again.ok && again.evidence.citations).toEqual(parsed.evidence.citations);
+    }
+  });
+
   it("requires the stop position and says which field is wrong", () => {
     const parsed = parseEvidence({ stop_lat: "91", stop_lon: "abc" });
     expect(parsed.ok).toBe(false);
