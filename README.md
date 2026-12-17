@@ -42,7 +42,7 @@ npm run typecheck
 
 Node.js 22 or newer (`package.json` `engines`, and `app.runtime.name: nodejs22.x` in `manifest.yml`). No Atlassian account, no Forge CLI, and no network beyond `npm install` are required for this path.
 
-`npm test` is `vitest run`. On this tree it reports **106 tests passed, 7 files**. `npm run typecheck` is `tsc --noEmit` and exits 0. `npm run test:watch` is the same suite under `vitest` (watch mode). There is no other npm script.
+`npm test` is `vitest run`. On this tree it reports **109 tests passed, 8 files**. `npm run typecheck` is `tsc --noEmit` and exits 0. `npm run test:watch` is the same suite under `vitest` (watch mode). There is no other npm script.
 
 The tests run the PICO vectors, the parsing of fields, description and property, the assessment of arbitrary inputs (including 300 pseudo-random ones checked against the PICO evaluator), port citation ranking, the verdict source, the panel and the Rovo action against a fake Jira client, the subtask and seed flows, and the manifest.
 
