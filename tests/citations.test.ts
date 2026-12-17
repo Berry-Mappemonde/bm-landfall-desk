@@ -86,11 +86,16 @@ describe("port citation authority", () => {
 });
 
 describe("muted sensor badge", () => {
-  it("shows Muted Sensor / Prediction Only when the reading is missing or not live", () => {
+  it("shows no badge and asks for no verification when the issue has no sensor field", () => {
+    for (const reading of [undefined, "", "   "]) {
+      const sensor = sensorStatus(reading);
+      expect(sensor, String(reading)).toEqual({ muted: false, badge: null });
+      expect(needsHumanVerification(sensor)).toBe(false);
+    }
+  });
+
+  it("shows Muted Sensor / Prediction Only when a sensor field holds no usable reading", () => {
     for (const reading of [
-      undefined,
-      "",
-      "   ",
       "muted",
       "prediction only",
       "prediction-only",
@@ -137,7 +142,7 @@ describe("muted sensor badge", () => {
       record_extracted_at: "2026-08-26T11:14:21Z",
       record_validated: "yes",
     };
-    const muted = parseEvidence(fields);
+    const muted = parseEvidence({ ...fields, sensor_reading: "muted" });
     const live = parseEvidence({ ...fields, sensor_reading: LIVE_READING });
     expect(muted.ok && live.ok).toBe(true);
     if (!muted.ok || !live.ok) {
@@ -183,7 +188,7 @@ describe("built-in cases and assess-landfall", () => {
       rank: 1,
       authority: "public_authority",
     });
-    expect(result.sensor).toEqual({ muted: true, badge: MUTED_SENSOR_BADGE });
+    expect(result.sensor).toEqual({ muted: false, badge: null });
 
     const fields = evidenceToFields(evidenceFromCase(ajaccio!));
     const parsed = parseEvidence(fields);
@@ -202,7 +207,7 @@ describe("built-in cases and assess-landfall", () => {
     expect(marigot.verdict).toBe("BLOCKED");
     expect(marigot.verdictSource).toEqual({ url: ANGUILLA, title: "Road Bay" });
     expect(marigot.citations).toEqual([]);
-    expect(marigot.sensor.badge).toBe(MUTED_SENSOR_BADGE);
+    expect(marigot.sensor.badge).toBeNull();
   });
 
   it("returns the ranked citations and the badge from assess-landfall", async () => {
@@ -233,12 +238,12 @@ describe("built-in cases and assess-landfall", () => {
     });
     expect(ajaccio.assessment.citations.find((citation) => citation.url === AJACCIO_CCI)).toMatchObject({ rank: 3 });
     expect(ajaccio.assessment.citations.some((citation) => citation.url === DOUANE)).toBe(false);
-    expect(ajaccio.assessment.sensor.badge).toBe(MUTED_SENSOR_BADGE);
+    expect(ajaccio.assessment.sensor.badge).toBeNull();
     expect(marigot.readOnly).toBe(true);
     expect(marigot.assessment.verdict).toBe("BLOCKED");
     expect(marigot.assessment.verdictSource).toMatchObject({ url: ANGUILLA });
     expect(marigot.assessment.citations).toEqual([]);
-    expect(marigot.assessment.sensor.badge).toBe(MUTED_SENSOR_BADGE);
+    expect(marigot.assessment.sensor.badge).toBeNull();
   });
 });
 

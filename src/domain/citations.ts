@@ -208,18 +208,19 @@ function isLiveReading(reading: string): boolean {
 }
 
 /**
- * The badge is shown when no live sensor reading was provided.
- * The only accepted value is a number with a unit, a UTC time, and a source.
+ * The badge is shown only when the issue carries a sensor reading field that holds no usable reading.
+ * No field, or a blank field, means there is no sensor in the data: no badge and no verification subtask.
+ * The only accepted reading is a number with a unit, a UTC time, and a source.
  * A bare number or a bare word (`live`, `measured`, `observed`) is muted. The badge name is unchanged.
  */
 export function sensorStatus(reading: string | undefined): SensorStatus {
-  if (reading !== undefined && isLiveReading(reading)) {
+  if (reading === undefined || reading.trim() === "" || isLiveReading(reading)) {
     return { muted: false, badge: null };
   }
   return { muted: true, badge: MUTED_SENSOR_BADGE };
 }
 
-/** A muted sensor asks for a human verification subtask. It does not change the verdict. */
+/** A muted sensor (a sensor field with no usable reading) asks for a human verification subtask. It does not change the verdict. */
 export function needsHumanVerification(sensor: SensorStatus): boolean {
   return sensor.muted;
 }

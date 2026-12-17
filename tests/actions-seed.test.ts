@@ -36,6 +36,10 @@ const MARIGOT = [
   "Record validated: yes",
 ];
 
+/** A sensor field that holds no usable reading: the sensor exists in the data but is muted. */
+const MUTED_SENSOR_LINE = "Sensor reading: muted";
+const MARIGOT_MUTED = [...MARIGOT, MUTED_SENSOR_LINE];
+
 function subtaskClient(lines: string[]) {
   let createdCount = 0;
   return fakeJira([
@@ -63,7 +67,7 @@ describe("createRecommendedSubtask", () => {
   it("recomputes the verdict from the issue, creates the blocked subtask and the human-verification subtask, and is idempotent", async () => {
     const store = new Map<string, SubtaskRecord>();
     const deps = {
-      client: subtaskClient(MARIGOT),
+      client: subtaskClient(MARIGOT_MUTED),
       store: { get: async (key: string) => store.get(key), set: async (key: string, value: SubtaskRecord) => void store.set(key, value) },
       now: () => NOW,
     };
@@ -128,6 +132,7 @@ describe("createRecommendedSubtask", () => {
       "Record zone MRGID: 5677",
       "Record extracted at: 2026-08-26T11:14:21Z",
       "Record validated: yes",
+      MUTED_SENSOR_LINE,
     ];
     const store = new Map<string, SubtaskRecord>();
     const client = subtaskClient(readyMuted);
@@ -159,6 +164,62 @@ describe("createRecommendedSubtask", () => {
     expect(client.calls.filter((call: RecordedCall) => call.method === "POST")).toHaveLength(1);
   });
 
+  it("creates no verification subtask when the issue has no sensor field", async () => {
+    const readyNoSensor = [
+      "Stop latitude: 41.9192",
+      "Stop longitude: 8.7386",
+      "Stop zone MRGID: 5677",
+      "Record latitude: 41.9263991",
+      "Record longitude: 8.7376029",
+      "Record zone MRGID: 5677",
+      "Record extracted at: 2026-08-26T11:14:21Z",
+      "Record validated: yes",
+    ];
+    const store = new Map<string, SubtaskRecord>();
+    const storeDeps = {
+      get: async (key: string) => store.get(key),
+      set: async (key: string, value: SubtaskRecord) => void store.set(key, value),
+    };
+    const readyClient = subtaskClient(readyNoSensor);
+    await expect(
+      createRecommendedSubtask({ parentIssueId: "20020" }, { client: readyClient, store: storeDeps, now: () => NOW }),
+    ).rejects.toThrow("READY");
+    expect(readyClient.calls.filter((call: RecordedCall) => call.method === "POST")).toHaveLength(0);
+
+    const blockedClient = subtaskClient(MARIGOT);
+    const blocked = await createRecommendedSubtask(
+      { parentIssueId: "20020" },
+      { client: blockedClient, store: storeDeps, now: () => NOW },
+    );
+    expect(blocked.verdictCreated).toBe(true);
+    expect(blocked.verificationCreated).toBe(false);
+    expect(blocked.verification).toBeUndefined();
+    const posts = blockedClient.calls.filter((call: RecordedCall) => call.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect((posts[0].body as { fields: { summary: string } }).fields.summary).toBe("[Landfall BLOCKED] Marigot arrival");
+  });
+
+  it("describes a muted sensor without calling the landfall a prediction", async () => {
+    const store = new Map<string, SubtaskRecord>();
+    const client = subtaskClient(MARIGOT_MUTED);
+    await createRecommendedSubtask(
+      { parentIssueId: "20020" },
+      {
+        client,
+        store: { get: async (key: string) => store.get(key), set: async (key: string, value: SubtaskRecord) => void store.set(key, value) },
+        now: () => NOW,
+      },
+    );
+    const posts = client.calls.filter((call: RecordedCall) => call.method === "POST");
+    const verification = posts.find(
+      (call) => (call.body as { fields: { summary: string } }).fields.summary === "[Landfall human verification] Marigot arrival",
+    );
+    expect(verification).toBeDefined();
+    const description = adfToText((verification!.body as { fields: { description: unknown } }).fields.description);
+    expect(description).toContain("The Sensor reading field on this issue has no usable reading");
+    expect(description).not.toMatch(/landfall is prediction only/i);
+  });
+
   it("reports an existing verdict subtask separately from a new verification subtask", async () => {
     const store = new Map<string, SubtaskRecord>();
     store.set("bm.landfall.subtask.20020.blocked", {
@@ -168,7 +229,7 @@ describe("createRecommendedSubtask", () => {
       verdict: "BLOCKED",
       idempotencyKey: "bm.landfall.subtask.20020.blocked",
     });
-    const client = subtaskClient(MARIGOT);
+    const client = subtaskClient(MARIGOT_MUTED);
     const created = await createRecommendedSubtask(
       { parentIssueId: "20020" },
       {

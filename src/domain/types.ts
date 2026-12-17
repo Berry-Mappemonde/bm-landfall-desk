@@ -99,7 +99,7 @@ export interface VerdictSource {
 }
 
 export interface SensorStatus {
-  /** True when the issue has no live sensor reading. */
+  /** True when the issue has a sensor reading field that holds no usable reading. False when there is no sensor field. */
   muted: boolean;
   /** Panel label. Null when a live reading is present. */
   badge: "Muted Sensor / Prediction Only" | null;
@@ -126,7 +126,7 @@ export interface Assessment {
   verdictSource: VerdictSource | null;
   /** Background pages, not used for the verdict. Sorted by authority. */
   citations: PortCitation[];
-  /** Independent of the verdict. Missing sensor data sets the muted badge. */
+  /** Independent of the verdict. Only a sensor field with no usable reading sets the muted badge. */
   sensor: SensorStatus;
 }
 

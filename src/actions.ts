@@ -89,8 +89,9 @@ async function ensureSubtask(
  * Creates the recommended follow-up subtask for the issue the panel is open on.
  * The verdict is recomputed here from the issue, as the current user; nothing is taken from the browser.
  * One verdict subtask per parent issue and verdict, keyed in Forge KVS.
- * A READY verdict with a live sensor reading has nothing to follow up.
- * A missing sensor reading also creates one human-verification subtask per parent issue.
+ * A READY verdict has nothing to follow up unless the sensor is muted.
+ * A sensor reading field with no usable reading also creates one human-verification subtask per parent issue.
+ * An issue with no sensor field gets no verification subtask.
  */
 export async function createRecommendedSubtask(
   input: { parentIssueId: string },
@@ -154,7 +155,7 @@ export async function createRecommendedSubtask(
       idempotencyKey: `bm.landfall.subtask.${parentIssueId}.${assertLabel("human-verification")}`,
       summary: `[Landfall human verification] ${assessment.name}`,
       labels: ["bm-landfall-subtask", "landfall-human-verification"],
-      description: `${MUTED_SENSOR_BADGE}. No live sensor reading is on the issue, so this landfall is prediction only and needs human verification. Assessment clock ${assessment.assessmentClock}. Verdict ${assessment.verdict}. Parent ${issue.key}.`,
+      description: `${MUTED_SENSOR_BADGE}. The Sensor reading field on this issue has no usable reading (a number with a unit, a UTC time and a source), so a person must verify this landfall. Assessment clock ${assessment.assessmentClock}. Verdict ${assessment.verdict}. Parent ${issue.key}.`,
       verdict: "HUMAN_VERIFICATION",
     });
     verificationCreated = check.created;
