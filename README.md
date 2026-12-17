@@ -139,25 +139,25 @@ This submission targets three tracks, as documented in the repository:
 
 ### 1. Best Agents (primary bonus prize)
 
-- **Module**: `rovo:agent` key `landfall-desk-agent` (manifest.yml lines 47–78)
-- **Action**: `action` key `assess-landfall`, function `assess-landfall-fn` (manifest.yml lines 14–37)
+- **Module**: `rovo:agent` key `landfall-desk-agent` (`modules.rovo:agent` in manifest.yml)
+- **Action**: `action` key `assess-landfall`, function `assess-landfall-fn` (`modules.action` in manifest.yml)
 - **Behaviour**: The agent calls the read-only `assess-landfall` action on the user's current issue (or a named issue key). It reports the verdict, assessment clock, every reason, the gap, missing or stale evidence, the recommended action, and port citations in authority order. When the Muted Sensor / Prediction Only badge is present, the agent says a person must verify the prediction. It never invents coordinates, dates, distances, zones, record IDs, or sources. It does not create or edit Jira issues.
-- **Conversation starters** (manifest.yml lines 69–72): "Is the landfall on this issue ready for validation?", "Why is this landfall blocked?", "Assess the landfall on issue LAND-12".
-- **Follow-up prompt** (manifest.yml lines 73–76): suggests at most two short follow-ups drawn only from the verdict just given (explanation of a reason code, or what to add to improve the verdict). Never suggests creating or editing Jira issues.
+- **Conversation starters** (`conversationStarters` of `landfall-desk-agent` in manifest.yml): "Is the landfall on this issue ready for validation?", "Why is this landfall blocked?", "Assess the landfall on issue LAND-12".
+- **Follow-up prompt** (`followUpPrompt` of `landfall-desk-agent` in manifest.yml): suggests at most two short follow-ups drawn only from the verdict just given (explanation of a reason code, or what to add to improve the verdict). Never suggests creating or editing Jira issues.
 
 ### 2. Atlassian MCP (Model Context Protocol)
 
-- **Module**: `rovo:mcp` key `landfall-desk-mcp` (manifest.yml lines 41–45)
+- **Module**: `rovo:mcp` key `landfall-desk-mcp` (`modules.rovo:mcp` in manifest.yml)
 - **Tool**: `assess-landfall` exposed as an MCP tool for custom agents in Rovo Studio (Preview)
 - **Inputs**: optional `issueKey` (string) and optional `caseId` (string: `ajaccio` or `marigot`)
-- **Behaviour**: Same read-only assessment as the agent. Falls back to `context.jira.issueKey` when `issueKey` is omitted (src/rovo.ts line 43). A `caseId` call evaluates the built-in example at the bundle clock without calling Jira or Teamwork Graph.
-- **Manifest note**: Marked with the Preview comment in manifest.yml (line 38). Atlassian documents external clients separately ([Rovo MCP](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-mcp/)).
+- **Behaviour**: Same read-only assessment as the agent. Falls back to `context.jira.issueKey` when `issueKey` is omitted (`runAssessment` in src/rovo.ts). A `caseId` call evaluates the built-in example at the bundle clock without calling Jira or Teamwork Graph.
+- **Manifest note**: Marked with the Preview comment above `rovo:mcp` in manifest.yml. Atlassian documents external clients separately ([Rovo MCP](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-mcp/)).
 
 ### 3. Teamwork Graph
 
-- **Scopes**: `read:graph:issue:jira` and `read:graph:issue-comment:jira` (manifest.yml lines 100–104)
+- **Scopes**: `read:graph:issue:jira` and `read:graph:issue-comment:jira` (`permissions.scopes` in manifest.yml)
 - **Curated query**: `jiraWorkItemComments(id: $id, first: 25)` (src/graph.ts, `ISSUE_COMMENTS_QUERY`)
-- **Call site**: `api.asUser().requestTeamworkGraph` from the Forge backend (src/graph.ts line 98)
+- **Call site**: `api.asUser().requestTeamworkGraph` from the Forge backend (`asUserGraph` in src/graph.ts)
 - **Window**: Last 30 days (panel headings in src/frontend/index.tsx, code comment above the query)
 - **Truncation**: `pageInfo.hasNextPage` sets `truncated`; the panel then says more than the 25 shown exist.
 - **Deleted comments**: Left out of the list (`deleted: true` filtered).
