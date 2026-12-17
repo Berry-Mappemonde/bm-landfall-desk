@@ -64,11 +64,6 @@ export interface LandfallCase {
   primary_record: PortRecord;
   hidden_records: PortRecord[];
   uncertainty_profile: UncertaintyProfile;
-  /**
-   * Display-only port pages already stored for this escale. They are not verdict inputs.
-   * Absent when the escale has none beyond the primary record URL.
-   */
-  port_citations?: Array<{ title: string; url: string }>;
 }
 
 export interface Reason {
@@ -84,12 +79,12 @@ export interface AssessmentSource {
   detail: string;
 }
 
-/** 1 official port authority, 2 national hydrographic service, 3 other sources. */
+/** 1 public-authority host (gov, mil, gouv), 2 national hydrographic service, 3 other sources. */
 export type CitationRank = 1 | 2 | 3;
 
-export type CitationAuthority = "port_authority" | "hydrographic_service" | "other";
+export type CitationAuthority = "public_authority" | "hydrographic_service" | "other";
 
-/** A clickable port citation. Rank is the authority class, not a quality score. */
+/** A clickable background page. Rank is the web-address class, not a quality score and not a verdict input. */
 export interface PortCitation {
   url: string;
   title: string;
@@ -97,11 +92,12 @@ export interface PortCitation {
   authority: CitationAuthority;
 }
 
-export interface SensorStatus {
-  /** True when the issue has no live sensor reading. */
-  muted: boolean;
-  /** Panel label. Null when a live reading is present. */
-  badge: "Muted Sensor / Prediction Only" | null;
+/** The record page the verdict used. Shown before background pages. */
+export interface VerdictSource {
+  url: string;
+  title: string;
+  /** Web host of the record page, without `www.`, so the reader sees where the link goes. */
+  host: string;
 }
 
 export interface Assessment {
@@ -121,10 +117,10 @@ export interface Assessment {
   reasons: Reason[];
   recommendedAction: string;
   sources: AssessmentSource[];
-  /** Port pages, sorted by authority. Empty when none of the URLs can be cited. */
+  /** Record URL used for this verdict. Null when the record has no citable URL. */
+  verdictSource: VerdictSource | null;
+  /** Background pages, not used for the verdict. Sorted by authority. */
   citations: PortCitation[];
-  /** Independent of the verdict. Missing sensor data sets the muted badge. */
-  sensor: SensorStatus;
 }
 
 export interface Thresholds {
@@ -186,6 +182,4 @@ export interface LandfallEvidence {
   };
   /** Extra port pages entered on the issue. The record URL is cited separately. */
   citations?: Array<{ url: string; title?: string }>;
-  /** Absent when the issue has no sensor reading field. */
-  sensorReading?: string;
 }

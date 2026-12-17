@@ -20,10 +20,17 @@ import ForgeReconciler, {
   useProductContext,
 } from "@forge/react";
 import { invoke } from "@forge/bridge";
-import type { Assessment, Verdict } from "../domain/types";
+import type { Assessment, CitationAuthority, Verdict } from "../domain/types";
 import type { PanelState } from "../panel";
 
 type FormValues = Record<string, string>;
+
+/** The rank class in words, so a rank is not read as a list number. */
+const AUTHORITY_LABEL: Record<CitationAuthority, string> = {
+  public_authority: "Public authority",
+  hydrographic_service: "Hydrographic service",
+  other: "Other source",
+};
 
 interface SaveResponse {
   ok: boolean;
@@ -36,7 +43,6 @@ interface SubtaskResponse {
   created?: boolean;
   error?: string;
   record?: { issueKey: string };
-  verification?: { issueKey: string };
 }
 
 const App = () => {
@@ -100,12 +106,7 @@ const App = () => {
       if (!response.ok) {
         setNotice(response.error ?? "Subtask creation failed.");
       } else if (response.created) {
-        const verification = response.verification?.issueKey;
-        setNotice(
-          verification
-            ? `Subtask ${response.record?.issueKey ?? ""} created. Human verification ${verification} created.`
-            : `Subtask ${response.record?.issueKey ?? ""} created.`,
-        );
+        setNotice(`Subtask ${response.record?.issueKey ?? ""} created.`);
       } else {
         setNotice(`Subtask ${response.record?.issueKey ?? ""} already exists for this verdict.`);
       }
@@ -245,11 +246,6 @@ const AssessmentCard = (props: {
         <Lozenge appearance={lozengeAppearance(assessment.verdict)} isBold>
           {assessment.verdict}
         </Lozenge>
-        {assessment.sensor.badge ? (
-          <Lozenge appearance="moved" isBold>
-            {assessment.sensor.badge}
-          </Lozenge>
-        ) : null}
       </Inline>
       {assessment.gapKmDisplay ? <Text>Gap {assessment.gapKmDisplay} km</Text> : null}
       {assessment.ageDays !== null ? <Text>Record age {assessment.ageDays} days</Text> : null}
@@ -260,21 +256,28 @@ const AssessmentCard = (props: {
           {reason.code}: {reason.detail}
         </Text>
       ))}
+      {assessment.verdictSource ? (
+        <Stack space="space.100">
+          <Text>Source used for this verdict</Text>
+          <Link href={assessment.verdictSource.url}>
+            {`${assessment.verdictSource.title}, official record (${assessment.verdictSource.host})`}
+          </Link>
+        </Stack>
+      ) : null}
       {assessment.citations.length ? (
         <Stack space="space.100">
           <Text>
-            Port citations by authority: 1 official port authority, 2 national hydrographic service, 3
-            other sources.
+            Background pages (not used for this verdict). Sorted from the web address only: public-authority host (gov, mil, gouv), then national hydrographic service, then other sources.
           </Text>
           {assessment.citations.map((citation) => (
             <Link key={citation.url} href={citation.url}>
-              {`${citation.rank}. ${citation.title}`}
+              {`${AUTHORITY_LABEL[citation.authority]} · ${citation.title}`}
             </Link>
           ))}
         </Stack>
       ) : null}
       {assessment.sources.map((source) =>
-        source.url ? (
+        source.url && source.url !== assessment.verdictSource?.url ? (
           <Link key={source.id} href={source.url}>
             {source.title}
           </Link>
@@ -284,13 +287,9 @@ const AssessmentCard = (props: {
           </Text>
         ),
       )}
-      {assessment.verdict !== "READY" || assessment.sensor.muted ? (
+      {assessment.verdict !== "READY" ? (
         <Button appearance="primary" isDisabled={props.pendingSubtask} onClick={() => props.onCreateSubtask()}>
-          {props.pendingSubtask
-            ? "Creating…"
-            : assessment.sensor.muted && assessment.verdict === "READY"
-              ? "Create the human verification subtask"
-              : "Create the recommended subtask"}
+          {props.pendingSubtask ? "Creating…" : "Create the recommended subtask"}
         </Button>
       ) : null}
     </Stack>

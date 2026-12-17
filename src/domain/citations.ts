@@ -1,43 +1,71 @@
-import type { CitationAuthority, CitationRank, PortCitation, SensorStatus } from "./types";
+import type { CitationAuthority, CitationRank, PortCitation } from "./types";
 
 /**
- * Ranked port citations and the muted-sensor badge.
+ * Ranked port citations.
  *
- * Authority is decided from the URL host only, with the same publisher rules as
- * Blue-Intelligence-V3 `backend/app/services/capitaineries_v3/authority.py`
- * (`_PORT_AUTHORITY`) and `backend/app/services/marinas_v3/authority.py`
- * (`_AUTHORITY_LABEL`, `_under(host, "shom.fr")`, `_under(host, "noaa.gov")`).
- * Rank 1 is an official port authority. Rank 2 is a national hydrographic
- * service those modules already name (SHOM, NOAA). Rank 3 is every other
- * http(s) source. Nothing is fetched.
+ * Authority is decided from the URL only. Nothing is fetched, and a citation
+ * has no separate known official site (`official_site` in the modules below).
+ * Rank 1 (`public_authority`) is a public-authority host from the web address only: the government
+ * suffixes already copied from Blue-Intelligence-V3
+ * `backend/app/services/capitaineries_v3/authority.py` (`gov`, `mil`,
+ * `_GOVERNMENT_LABELS`) and `backend/app/services/marinas_v3/authority.py`
+ * (`_GOVERNMENT`, `_under(host, "gouv.qc.ca")`). A registrable name that only
+ * looks like a port (`port-of-example.com`, `mairie-paris.fr`) is not rank 1.
+ * Rank 2 is a national hydrographic service those modules already name
+ * (SHOM, NOAA). A NOAA host stays rank 2 even though it is also a `.gov` host.
+ * Directories and blogs use the exclusion lists from both modules and stay
+ * rank 3. Rank 3 is every other http(s) source.
  */
 
-export const MUTED_SENSOR_BADGE = "Muted Sensor / Prediction Only";
-
 const RANK: Record<CitationAuthority, CitationRank> = {
-  port_authority: 1,
+  public_authority: 1,
   hydrographic_service: 2,
   other: 3,
 };
 
-/** Registrable label, same cut as `classify_office_source` (example.co.uk → example). */
-const COMPOUND_SUFFIX = new Set(["ac", "co", "com", "net", "org"]);
-
 /**
- * Port-authority registrable domain. Copied from `_PORT_AUTHORITY`
- * (`capitaineries_v3/authority.py`).
+ * Directory labels from `_DIRECTORIES` (`capitaineries_v3/authority.py`) and
+ * `_DIRECTORY_LABELS` (`marinas_v3/authority.py`).
  */
-const PORT_AUTHORITY =
-  /^(?:port-?authority(?:-[a-z-]+)?|port-?(?:autonome|de|of)-?[a-z-]+|[a-z-]+-?(?:port-?authority|harbou?r-?master|capitainerie)|(?:capitainerie|mairie|ville|municipalit[eé]|municipality|cci|harbou?r-?master)(?:-[a-z-]+)?|(?:autoridad-?portuaria|autoridade-?portu[aá]ria)(?:-?[a-z-]+)?)$/;
+const DIRECTORY_LABELS = new Set([
+  "activecaptain",
+  "blog",
+  "blogs",
+  "blogspot",
+  "bsky",
+  "cruiserswiki",
+  "dockwa",
+  "facebook",
+  "instagram",
+  "linkedin",
+  "marinas",
+  "mastodon",
+  "medium",
+  "navily",
+  "noonsite",
+  "openstreetmap",
+  "osm",
+  "pinterest",
+  "portbooker",
+  "reddit",
+  "substack",
+  "threads",
+  "tiktok",
+  "tripadvisor",
+  "twitter",
+  "waterwayguide",
+  "wikipedia",
+  "wordpress",
+  "x",
+  "youtu",
+  "youtube",
+]);
 
-/**
- * Port-authority registrable domain. Copied from `_AUTHORITY_LABEL`
- * (`marinas_v3/authority.py`).
- */
-const AUTHORITY_LABEL =
-  /^(?:cci(?:-[a-z0-9-]+)?|capitainerie(?:-[a-z0-9-]+)?|(?:port-?authority|ports?-de|grand-port|mairie|municipalit[ey]|ayuntamiento|autoridad-portuaria)-[a-z0-9-]+|port-?authority|autoridad-portuaria|ports?de[a-z0-9]+)$/;
+/** `gov`, `gouv`, `gob`, `govt`, as in `_GOVERNMENT_LABELS`. */
+const GOVERNMENT_LABELS = new Set(["gov", "gouv", "gob", "govt"]);
 
-const LIVE_READING = new Set(["live", "measured", "observed", "observation", "yes", "true"]);
+/** Marina `_BLOG_PATH`: a `/blog` or `/blogs` path segment. */
+const BLOG_PATH = /\/blogs?(?:\/|$)/i;
 
 export interface CitationInput {
   url: string;
@@ -64,23 +92,42 @@ export function publisherHost(url: string): string {
   }
 }
 
-function registrableLabel(host: string): string {
-  const labels = host.split(".").filter(Boolean);
-  const countrySuffix = labels.length >= 2 && labels[labels.length - 1].length === 2;
-  const compound = labels.length >= 3 && countrySuffix && COMPOUND_SUFFIX.has(labels[labels.length - 2]);
-  if (compound) {
-    return labels[labels.length - 3];
-  }
-  return labels.length >= 2 ? labels[labels.length - 2] : "";
-}
-
-function isPortAuthorityLabel(label: string): boolean {
-  return PORT_AUTHORITY.test(label) || AUTHORITY_LABEL.test(label);
-}
-
 /** SHOM and NOAA, the hydrographic hosts already named in the marina authority classifier. */
 export function isHydrographicHost(host: string): boolean {
   return host === "shom.fr" || host.endsWith(".shom.fr") || host === "noaa.gov" || host.endsWith(".noaa.gov");
+}
+
+function underHost(host: string, domain: string): boolean {
+  return host === domain || host.endsWith(`.${domain}`);
+}
+
+/** Directories and blogs are not rank 1. Same exclusion order as the two classifiers. */
+function isDirectoryOrBlog(host: string, path: string): boolean {
+  const labels = host.split(".").filter(Boolean);
+  const exceptTld = labels.slice(0, -1);
+  if (exceptTld.some((label) => DIRECTORY_LABELS.has(label) || label.endsWith("blog") || label.endsWith("blogs"))) {
+    return true;
+  }
+  return underHost(host, "marinas.com") || BLOG_PATH.test(path);
+}
+
+/**
+ * Public-authority hosts: `.gov` and `.mil`, `gouv.<cc>` (and gov, gob, govt),
+ * the marina `_GOVERNMENT` suffix, and `gouv.qc.ca`.
+ */
+function isGovernmentHost(host: string): boolean {
+  const labels = host.split(".").filter(Boolean);
+  if (labels.length < 2) {
+    return false;
+  }
+  const tld = labels[labels.length - 1];
+  if (tld === "gov" || tld === "mil") {
+    return true;
+  }
+  if (tld.length === 2 && GOVERNMENT_LABELS.has(labels[labels.length - 2])) {
+    return true;
+  }
+  return /(?:^|\.)(?:gov|gouv|gob)(?:\.[a-z]{2})?$/.test(host) || underHost(host, "gouv.qc.ca");
 }
 
 export function citationAuthority(url: string): CitationAuthority | undefined {
@@ -88,11 +135,20 @@ export function citationAuthority(url: string): CitationAuthority | undefined {
   if (!host) {
     return undefined;
   }
-  if (isPortAuthorityLabel(registrableLabel(host))) {
-    return "port_authority";
+  let path = "";
+  try {
+    path = new URL(url.trim()).pathname;
+  } catch {
+    return undefined;
+  }
+  if (isDirectoryOrBlog(host, path)) {
+    return "other";
   }
   if (isHydrographicHost(host)) {
     return "hydrographic_service";
+  }
+  if (isGovernmentHost(host)) {
+    return "public_authority";
   }
   return "other";
 }
@@ -135,30 +191,4 @@ export function rankPortCitations(pages: readonly CitationInput[]): PortCitation
     });
   }
   return ranked.sort((left, right) => left.rank - right.rank);
-}
-
-function isLiveReading(reading: string): boolean {
-  const text = reading.trim().toLowerCase();
-  if (LIVE_READING.has(text)) {
-    return true;
-  }
-  const normalized = /^[+-]?\d+,\d+$/.test(text) ? text.replace(",", ".") : text;
-  return /^[+-]?\d+(\.\d+)?$/.test(normalized);
-}
-
-/**
- * The badge is shown when no live sensor reading was provided.
- * A number, or live / measured / observed, counts as a reading. Anything else,
- * including a missing field, is muted: prediction only.
- */
-export function sensorStatus(reading: string | undefined): SensorStatus {
-  if (reading !== undefined && isLiveReading(reading)) {
-    return { muted: false, badge: null };
-  }
-  return { muted: true, badge: MUTED_SENSOR_BADGE };
-}
-
-/** A muted sensor asks for a human verification subtask. It does not change the verdict. */
-export function needsHumanVerification(sensor: SensorStatus): boolean {
-  return sensor.muted;
 }

@@ -1,5 +1,4 @@
 import { kvs } from "@forge/kvs";
-import { MUTED_SENSOR_BADGE, needsHumanVerification } from "./domain/citations";
 import { assessIssue } from "./issue-assessment";
 import {
   adf,
@@ -23,8 +22,6 @@ export interface SubtaskRecord {
 export interface SubtaskResult {
   created: boolean;
   record: SubtaskRecord;
-  /** Set when a muted sensor opens a human-verification subtask beside the verdict follow-up. */
-  verification?: SubtaskRecord;
 }
 
 export interface SubtaskDeps {
@@ -36,56 +33,10 @@ export interface SubtaskDeps {
   now?: () => Date;
 }
 
-interface StoredSubtask {
-  parentIssueId: string;
-  projectKey: string;
-  subtaskTypeId: string;
-  idempotencyKey: string;
-  summary: string;
-  labels: string[];
-  description: string;
-  verdict: string;
-}
-
-async function ensureSubtask(
-  client: JiraClient,
-  store: NonNullable<SubtaskDeps["store"]>,
-  spec: StoredSubtask,
-): Promise<{ created: boolean; record: SubtaskRecord }> {
-  const existing = await store.get(spec.idempotencyKey);
-  if (existing) {
-    return { created: false, record: existing };
-  }
-  const created = (await jira(client, "/rest/api/3/issue", {
-    method: "POST",
-    body: {
-      fields: {
-        project: { key: spec.projectKey },
-        parent: { id: spec.parentIssueId },
-        issuetype: { id: spec.subtaskTypeId },
-        summary: spec.summary,
-        labels: spec.labels,
-        description: adf(spec.description),
-      },
-    },
-  })) as { id: string; key: string };
-  const record: SubtaskRecord = {
-    parentIssueId: spec.parentIssueId,
-    issueId: created.id,
-    issueKey: created.key,
-    verdict: spec.verdict,
-    idempotencyKey: spec.idempotencyKey,
-  };
-  await store.set(spec.idempotencyKey, record);
-  return { created: true, record };
-}
-
 /**
  * Creates the recommended follow-up subtask for the issue the panel is open on.
  * The verdict is recomputed here from the issue, as the current user; nothing is taken from the browser.
- * One verdict subtask per parent issue and verdict, keyed in Forge KVS.
- * A READY verdict with a live sensor reading has nothing to follow up.
- * A missing sensor reading also creates one human-verification subtask per parent issue.
+ * One subtask per parent issue and verdict, keyed in Forge KVS. A READY verdict has nothing to follow up.
  */
 export async function createRecommendedSubtask(
   input: { parentIssueId: string },
@@ -106,9 +57,16 @@ export async function createRecommendedSubtask(
     throw new Error("The landfall evidence on this issue is incomplete. Complete it before creating a subtask.");
   }
   const { assessment, issue } = result;
-  const muted = needsHumanVerification(assessment.sensor);
-  if (assessment.verdict === "READY" && !muted) {
+  if (assessment.verdict === "READY") {
     throw new Error("The verdict is READY. There is nothing to follow up.");
+  }
+
+  const idempotencyKey = `bm.landfall.subtask.${parentIssueId}.${assertLabel(
+    assessment.verdict.toLowerCase().replace(/_/g, "-"),
+  )}`;
+  const existing = await store.get(idempotencyKey);
+  if (existing) {
+    return { created: false, record: existing };
   }
 
   const projectKey = issue.projectKey;
@@ -121,47 +79,29 @@ export async function createRecommendedSubtask(
     throw new Error(`Project ${projectKey} has no sub-task issue type.`);
   }
 
-  const verdictLabel = assertLabel(assessment.verdict.toLowerCase().replace(/_/g, "-"));
-  let created = false;
-  let verdictRecord: SubtaskRecord | undefined;
-  if (assessment.verdict !== "READY") {
-    const followUp = await ensureSubtask(client, store, {
-      parentIssueId,
-      projectKey,
-      subtaskTypeId: subtaskType.id,
-      idempotencyKey: `bm.landfall.subtask.${parentIssueId}.${verdictLabel}`,
-      summary: `[Landfall ${assessment.verdict}] ${assessment.name}`,
-      labels: ["bm-landfall-subtask", `landfall-${verdictLabel}`],
-      description: `${assessment.recommendedAction} Assessment clock ${assessment.assessmentClock}. Verdict ${assessment.verdict}. Parent ${issue.key}.`,
-      verdict: assessment.verdict,
-    });
-    created = followUp.created;
-    verdictRecord = followUp.record;
-  }
+  const created = (await jira(client, "/rest/api/3/issue", {
+    method: "POST",
+    body: {
+      fields: {
+        project: { key: projectKey },
+        parent: { id: parentIssueId },
+        issuetype: { id: subtaskType.id },
+        summary: `[Landfall ${assessment.verdict}] ${assessment.name}`,
+        labels: ["bm-landfall-subtask", `landfall-${assessment.verdict.toLowerCase().replace(/_/g, "-")}`],
+        description: adf(
+          `${assessment.recommendedAction} Assessment clock ${assessment.assessmentClock}. Verdict ${assessment.verdict}. Parent ${issue.key}.`,
+        ),
+      },
+    },
+  })) as { id: string; key: string };
 
-  let verification: SubtaskRecord | undefined;
-  if (muted) {
-    const check = await ensureSubtask(client, store, {
-      parentIssueId,
-      projectKey,
-      subtaskTypeId: subtaskType.id,
-      idempotencyKey: `bm.landfall.subtask.${parentIssueId}.${assertLabel("human-verification")}`,
-      summary: `[Landfall human verification] ${assessment.name}`,
-      labels: ["bm-landfall-subtask", "landfall-human-verification"],
-      description: `${MUTED_SENSOR_BADGE}. No live sensor reading is on the issue, so this landfall is prediction only and needs human verification. Assessment clock ${assessment.assessmentClock}. Verdict ${assessment.verdict}. Parent ${issue.key}.`,
-      verdict: "HUMAN_VERIFICATION",
-    });
-    created = created || check.created;
-    verification = check.record;
-  }
-
-  const record = verdictRecord ?? verification;
-  if (!record) {
-    throw new Error("The verdict is READY. There is nothing to follow up.");
-  }
-  return {
-    created,
-    record,
-    ...(verdictRecord && verification ? { verification } : {}),
+  const record: SubtaskRecord = {
+    parentIssueId,
+    issueId: created.id,
+    issueKey: created.key,
+    verdict: assessment.verdict,
+    idempotencyKey,
   };
+  await store.set(idempotencyKey, record);
+  return { created: true, record };
 }

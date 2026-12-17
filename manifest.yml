@@ -17,9 +17,8 @@ modules:
       function: assess-landfall-fn
       actionVerb: GET
       description: >
-        Read-only. Returns the landfall verdict for the evidence on a Jira
-        issue, with reasons, ranked port citations, and a Muted Sensor /
-        Prediction Only badge when sensor data is missing. Creates or updates
+        Read-only. Returns the landfall verdict for a Jira issue, with reasons,
+        the verdict source and background citations. Creates or updates
         nothing.
       inputs:
         issueKey:
@@ -58,10 +57,10 @@ modules:
         The action is read-only. Never invent coordinates, dates, distances, zones, record ids, or sources,
         and never pass a date: the assessment clock is set by the server.
         Report the verdict, the assessment clock, every reason, the gap when one is present, the missing or
-        stale evidence, the recommended action, and the port citations in authority order
-        (1 official port authority, 2 national hydrographic service, 3 other sources).
-        When the Muted Sensor / Prediction Only badge is present, say that a person must verify the
-        prediction. Do not create that verification subtask: the issue panel does.
+        stale evidence, the recommended action, and the source used for this verdict before any background
+        pages. Background pages are not used for the verdict. Name each page's class from the web address
+        only, in words, not as a number: public authority (a gov, mil or gouv host; this is not the port
+        authority), national hydrographic service, or other source.
         If the action reports incomplete evidence, list exactly
         what is missing and where to add it (the Landfall Desk issue panel form, or description lines);
         do not guess a verdict.

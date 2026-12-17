@@ -1,3 +1,4 @@
+import raw from "../data/landfall_cases.json";
 import type { LandfallCase, LandfallEvidence } from "./types";
 
 /**
@@ -29,7 +30,6 @@ export const EVIDENCE_FIELD_KEYS = [
   "record_validated",
   "record_url",
   "citation_urls",
-  "sensor_reading",
 ] as const;
 
 export type EvidenceFieldKey = (typeof EVIDENCE_FIELD_KEYS)[number];
@@ -53,7 +53,6 @@ export const EVIDENCE_FIELD_LABELS: Record<EvidenceFieldKey, string> = {
   record_validated: "Record validated",
   record_url: "Record URL",
   citation_urls: "Port citation URLs",
-  sensor_reading: "Sensor reading",
 };
 
 const RECORD_KEYS = EVIDENCE_FIELD_KEYS.filter((key) => key.startsWith("record_"));
@@ -351,7 +350,7 @@ export function parseEvidence(fields: EvidenceFields, defaults: { stopName?: str
   if (problems.length) {
     return { ok: false, problems };
   }
-  const citations = splitCitationUrls(fields.citation_urls);
+  const citations = parseCitationField(fields.citation_urls);
   return {
     ok: true,
     evidence: {
@@ -364,21 +363,63 @@ export function parseEvidence(fields: EvidenceFields, defaults: { stopName?: str
       },
       record,
       ...(citations.length ? { citations } : {}),
-      ...(fields.sensor_reading !== undefined ? { sensorReading: fields.sensor_reading } : {}),
     },
   };
 }
 
-/** Space-separated http(s) URLs. Tokens that are not pages are dropped. */
-function splitCitationUrls(text: string | undefined): Array<{ url: string }> {
-  if (text === undefined) {
+/**
+ * Background pages stored on the issue.
+ * A titled entry is `URL | title`. Entries are separated by ` || `.
+ * A field with no ` | ` is still read as space-separated URLs.
+ */
+function parseCitationField(text: string | undefined): Array<{ url: string; title?: string }> {
+  if (text === undefined || text.trim() === "") {
     return [];
   }
-  return text
-    .split(/\s+/)
-    .map((url) => url.trim())
-    .filter((url) => /^https?:\/\//i.test(url))
-    .map((url) => ({ url }));
+  const pages: Array<{ url: string; title?: string }> = [];
+  for (const chunk of text.split(/\s+\|\|\s+/)) {
+    const separator = /\s+\|\s+/.exec(chunk);
+    const head = separator ? chunk.slice(0, separator.index) : "";
+    if (separator && /^https?:\/\//i.test(head.trim())) {
+      const url = head.trim();
+      // Only the first " | " separates the URL. A title may itself contain " | ".
+      const title = chunk.slice(separator.index + separator[0].length).trim();
+      pages.push(title ? { url, title } : { url });
+      continue;
+    }
+    for (const token of chunk.split(/\s+/)) {
+      const url = token.trim();
+      if (/^https?:\/\//i.test(url)) {
+        pages.push({ url });
+      }
+    }
+  }
+  return pages;
+}
+
+/** Inverse of {@link parseCitationField}. A title is kept beside its URL. */
+function formatCitationField(pages: readonly { url: string; title?: string }[]): string {
+  return pages
+    .map((page) => {
+      const url = page.url.trim();
+      const title = page.title?.trim();
+      return title ? `${url} | ${title}` : url;
+    })
+    .join(" || ");
+}
+
+/** Ajaccio background pages, read from supplementaryContext. Items with cite false are omitted. */
+function backgroundForCase(caseId: string): Array<{ url: string; title: string }> {
+  const context = raw.supplementaryContext;
+  if (context.caseId !== caseId) {
+    return [];
+  }
+  return context.items.flatMap((item) => {
+    if ("cite" in item && item.cite === false) {
+      return [];
+    }
+    return [{ url: item.url, title: item.title }];
+  });
 }
 
 /** Canonical text fields of an evidence, the inverse of {@link parseEvidence}. Used to prefill the form. */
@@ -411,10 +452,7 @@ export function evidenceToFields(evidence: LandfallEvidence): EvidenceFields {
     }
   }
   if (evidence.citations?.length) {
-    fields.citation_urls = evidence.citations.map((page) => page.url).join(" ");
-  }
-  if (evidence.sensorReading !== undefined) {
-    fields.sensor_reading = evidence.sensorReading;
+    fields.citation_urls = formatCitationField(evidence.citations);
   }
   return fields;
 }
@@ -429,6 +467,7 @@ export function fieldsToDescriptionLines(fields: EvidenceFields): string[] {
 /** One built-in escale as evidence. Hidden records and the uncertainty profile are not inputs. */
 export function evidenceFromCase(landfall: LandfallCase): LandfallEvidence {
   const record = landfall.primary_record;
+  const citations = backgroundForCase(landfall.id);
   return {
     stop: {
       name: landfall.route_stop.name,
@@ -448,8 +487,6 @@ export function evidenceFromCase(landfall: LandfallCase): LandfallEvidence {
       validated: record.validated,
       url: record.source_urls[0],
     },
-    ...(landfall.port_citations?.length
-      ? { citations: landfall.port_citations.map((page) => ({ url: page.url, title: page.title })) }
-      : {}),
+    ...(citations.length ? { citations } : {}),
   };
 }

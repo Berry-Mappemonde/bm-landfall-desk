@@ -179,33 +179,7 @@
           "min": 50,
           "typical": 120
         }
-      },
-      "port_citations": [
-        {
-          "title": "Port d'Ajaccio — acteurs portuaires",
-          "url": "https://ajaccio-port.cci.corsica/acteurs-portuaires/"
-        },
-        {
-          "title": "Port d'Ajaccio — procédures",
-          "url": "https://ajaccio-port.cci.corsica/procedure/"
-        },
-        {
-          "title": "Port d'Ajaccio — contact",
-          "url": "https://ajaccio-port.cci.corsica/contacter-la-cci/"
-        },
-        {
-          "title": "Arrêté préfectoral n° 286/2026",
-          "url": "https://premar-mediterranee.gouv.fr/uploads/mediterranee/arretes/a3004b33544c479c5308b9c47ed93121.pdf"
-        },
-        {
-          "title": "Géoplateforme / BAN address index",
-          "url": "https://data.geopf.fr/geocodage/search"
-        },
-        {
-          "title": "Base Adresse Nationale",
-          "url": "https://www.data.gouv.fr/datasets/base-adresse-nationale"
-        }
-      ]
+      }
     },
     {
       "build_check": {
@@ -264,7 +238,8 @@
     }
   ],
   "supplementaryContext": {
-    "role": "Not a case input. These public pages are context only. They do not supply the coordinates, the dates, the zones, or the verdict.",
+    "caseId": "ajaccio",
+    "role": "Not a case input. These public pages are context only. They do not supply the coordinates, the dates, the zones, or the verdict. The Ajaccio panel shows items whose cite is not false, under background pages. The geocoding URL is an API endpoint and is not shown.",
     "items": [
       {
         "title": "Port d'Ajaccio — acteurs portuaires",
@@ -289,7 +264,8 @@
       {
         "title": "Géoplateforme / BAN address index",
         "url": "https://data.geopf.fr/geocodage/search",
-        "publisher": "IGN, Base Adresse Nationale"
+        "publisher": "IGN, Base Adresse Nationale",
+        "cite": false
       },
       {
         "title": "Base Adresse Nationale",
