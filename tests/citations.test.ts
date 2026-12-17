@@ -106,6 +106,11 @@ describe("muted sensor badge", () => {
       "observation",
       "1.2 kn",
       "1.2 kn at 2026-08-26T11:14:21Z",
+      "live",
+      " live ",
+      "Live",
+      "measured",
+      "observed",
     ]) {
       const sensor = sensorStatus(reading);
       expect(sensor, String(reading)).toEqual({ muted: true, badge: MUTED_SENSOR_BADGE });
@@ -114,7 +119,7 @@ describe("muted sensor badge", () => {
   });
 
   it("hides the badge when a live reading is present", () => {
-    for (const reading of [" live ", "measured", "observed", LIVE_READING, "1,25 m/s at 2026-08-26T11:14:21Z from tide gauge"]) {
+    for (const reading of [LIVE_READING, ` ${LIVE_READING} `, "1,25 m/s at 2026-08-26T11:14:21Z from tide gauge"]) {
       const sensor = sensorStatus(reading);
       expect(sensor, reading).toEqual({ muted: false, badge: null });
       expect(needsHumanVerification(sensor)).toBe(false);

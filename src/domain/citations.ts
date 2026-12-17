@@ -25,11 +25,9 @@ const RANK: Record<CitationAuthority, CitationRank> = {
   other: 3,
 };
 
-/** Words the README and this module both accept as a live reading, with no number. */
-const LIVE_READING = new Set(["live", "measured", "observed"]);
-
 /**
- * A number counts only with a unit, a UTC time, and a source.
+ * A reading counts only as a number with a unit, a UTC time, and a source.
+ * A bare number or a bare word such as `live`, `measured` or `observed` is not a reading.
  * Shape: `<number> <unit> at <ISO-8601 instant> from <source>`.
  */
 const READING_WITH_UNIT_TIME_SOURCE =
@@ -206,17 +204,13 @@ export function rankPortCitations(pages: readonly CitationInput[]): PortCitation
 }
 
 function isLiveReading(reading: string): boolean {
-  const text = reading.trim();
-  if (LIVE_READING.has(text.toLowerCase())) {
-    return true;
-  }
-  return READING_WITH_UNIT_TIME_SOURCE.test(text);
+  return READING_WITH_UNIT_TIME_SOURCE.test(reading.trim());
 }
 
 /**
  * The badge is shown when no live sensor reading was provided.
- * Accepted values are `live`, `measured`, `observed`, or a number with a unit,
- * a UTC time, and a source. A bare number is muted. The badge name is unchanged.
+ * The only accepted value is a number with a unit, a UTC time, and a source.
+ * A bare number or a bare word (`live`, `measured`, `observed`) is muted. The badge name is unchanged.
  */
 export function sensorStatus(reading: string | undefined): SensorStatus {
   if (reading !== undefined && isLiveReading(reading)) {
