@@ -1,7 +1,7 @@
-import type { CitationAuthority, CitationRank, PortCitation, SensorStatus } from "./types";
+import type { CitationAuthority, CitationRank, PortCitation } from "./types";
 
 /**
- * Ranked port citations and the muted-sensor badge.
+ * Ranked port citations.
  *
  * Authority is decided from the URL only. Nothing is fetched, and a citation
  * has no separate known official site (`official_site` in the modules below).
@@ -17,21 +17,11 @@ import type { CitationAuthority, CitationRank, PortCitation, SensorStatus } from
  * rank 3. Rank 3 is every other http(s) source.
  */
 
-export const MUTED_SENSOR_BADGE = "Muted Sensor / Prediction Only";
-
 const RANK: Record<CitationAuthority, CitationRank> = {
   public_authority: 1,
   hydrographic_service: 2,
   other: 3,
 };
-
-/**
- * A reading counts only as a number with a unit, a UTC time, and a source.
- * A bare number or a bare word such as `live`, `measured` or `observed` is not a reading.
- * Shape: `<number> <unit> at <ISO-8601 instant> from <source>`.
- */
-const READING_WITH_UNIT_TIME_SOURCE =
-  /^[+-]?\d+(?:[.,]\d+)?\s+[A-Za-z][A-Za-z0-9/%.-]*\s+at\s+\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})\s+from\s+\S(?:.*\S)?$/i;
 
 /**
  * Directory labels from `_DIRECTORIES` (`capitaineries_v3/authority.py`) and
@@ -201,26 +191,4 @@ export function rankPortCitations(pages: readonly CitationInput[]): PortCitation
     });
   }
   return ranked.sort((left, right) => left.rank - right.rank);
-}
-
-function isLiveReading(reading: string): boolean {
-  return READING_WITH_UNIT_TIME_SOURCE.test(reading.trim());
-}
-
-/**
- * The badge is shown only when the issue carries a sensor reading field that holds no usable reading.
- * No field, or a blank field, means there is no sensor in the data: no badge and no verification subtask.
- * The only accepted reading is a number with a unit, a UTC time, and a source.
- * A bare number or a bare word (`live`, `measured`, `observed`) is muted. The badge name is unchanged.
- */
-export function sensorStatus(reading: string | undefined): SensorStatus {
-  if (reading === undefined || reading.trim() === "" || isLiveReading(reading)) {
-    return { muted: false, badge: null };
-  }
-  return { muted: true, badge: MUTED_SENSOR_BADGE };
-}
-
-/** A muted sensor (a sensor field with no usable reading) asks for a human verification subtask. It does not change the verdict. */
-export function needsHumanVerification(sensor: SensorStatus): boolean {
-  return sensor.muted;
 }

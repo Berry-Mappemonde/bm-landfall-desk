@@ -100,13 +100,6 @@ export interface VerdictSource {
   host: string;
 }
 
-export interface SensorStatus {
-  /** True when the issue has a sensor reading field that holds no usable reading. False when there is no sensor field. */
-  muted: boolean;
-  /** Panel label. Null when a live reading is present. */
-  badge: "Muted Sensor / Prediction Only" | null;
-}
-
 export interface Assessment {
   caseId: string;
   name: string;
@@ -128,8 +121,6 @@ export interface Assessment {
   verdictSource: VerdictSource | null;
   /** Background pages, not used for the verdict. Sorted by authority. */
   citations: PortCitation[];
-  /** Independent of the verdict. Only a sensor field with no usable reading sets the muted badge. */
-  sensor: SensorStatus;
 }
 
 export interface Thresholds {
@@ -191,6 +182,4 @@ export interface LandfallEvidence {
   };
   /** Extra port pages entered on the issue. The record URL is cited separately. */
   citations?: Array<{ url: string; title?: string }>;
-  /** Absent when the issue has no sensor reading field. */
-  sensorReading?: string;
 }

@@ -2,16 +2,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import raw from "../src/data/landfall_cases.json";
 import { landfallCases } from "../src/domain/cases";
-import {
-  MUTED_SENSOR_BADGE,
-  citationAuthority,
-  needsHumanVerification,
-  publisherHost,
-  rankPortCitations,
-  sensorStatus,
-} from "../src/domain/citations";
+import * as citationsModule from "../src/domain/citations";
+import { citationAuthority, publisherHost, rankPortCitations } from "../src/domain/citations";
 import { assessEvidence, assessmentDate, evaluateLandfall } from "../src/domain/evaluator";
-import { evidenceFromCase, evidenceToFields, parseEvidence } from "../src/domain/evidence";
+import { EVIDENCE_FIELD_KEYS, evidenceFromCase, evidenceToFields, fieldsFromDescription, parseEvidence } from "../src/domain/evidence";
 import { handler as rovoHandler } from "../src/rovo";
 
 const NOW = assessmentDate("2026-12-06");
@@ -24,7 +18,6 @@ const DOUANE =
 const ANGUILLA = "https://www.gov.uk/foreign-travel-advice/anguilla/entry-requirements";
 const WIKIPEDIA = "https://en.wikipedia.org/wiki/Ajaccio";
 const BLOG = "https://ajaccio-port.cci.corsica/blog/note";
-const LIVE_READING = "1.2 kn at 2026-08-26T11:14:21Z from AIS";
 
 describe("port citation authority", () => {
   it("ranks a port or public authority, then a hydrographic service, then any other source", () => {
@@ -85,53 +78,17 @@ describe("port citation authority", () => {
   });
 });
 
-describe("muted sensor badge", () => {
-  it("shows no badge and asks for no verification when the issue has no sensor field", () => {
-    for (const reading of [undefined, "", "   "]) {
-      const sensor = sensorStatus(reading);
-      expect(sensor, String(reading)).toEqual({ muted: false, badge: null });
-      expect(needsHumanVerification(sensor)).toBe(false);
-    }
+describe("no sensor feature for the Codegeist submission", () => {
+  it("has no sensor status, badge or Sensor reading field", () => {
+    expect(Object.keys(citationsModule)).not.toContain("sensorStatus");
+    expect(Object.keys(citationsModule)).not.toContain("MUTED_SENSOR_BADGE");
+    expect(Object.keys(citationsModule)).not.toContain("needsHumanVerification");
+    expect(EVIDENCE_FIELD_KEYS as readonly string[]).not.toContain("sensor_reading");
+    const ajaccio = evaluateLandfall(landfallCases.find((item) => item.id === "ajaccio")!, NOW);
+    expect(ajaccio).not.toHaveProperty("sensor");
   });
 
-  it("shows Muted Sensor / Prediction Only when a sensor field holds no usable reading", () => {
-    for (const reading of [
-      "muted",
-      "prediction only",
-      "prediction-only",
-      "no",
-      "unavailable",
-      "0",
-      "1.2",
-      "1,25",
-      "-0.4",
-      "-999",
-      "yes",
-      "true",
-      "observation",
-      "1.2 kn",
-      "1.2 kn at 2026-08-26T11:14:21Z",
-      "live",
-      " live ",
-      "Live",
-      "measured",
-      "observed",
-    ]) {
-      const sensor = sensorStatus(reading);
-      expect(sensor, String(reading)).toEqual({ muted: true, badge: MUTED_SENSOR_BADGE });
-      expect(needsHumanVerification(sensor)).toBe(true);
-    }
-  });
-
-  it("hides the badge when a live reading is present", () => {
-    for (const reading of [LIVE_READING, ` ${LIVE_READING} `, "1,25 m/s at 2026-08-26T11:14:21Z from tide gauge"]) {
-      const sensor = sensorStatus(reading);
-      expect(sensor, reading).toEqual({ muted: false, badge: null });
-      expect(needsHumanVerification(sensor)).toBe(false);
-    }
-  });
-
-  it("does not change the verdict when the sensor is muted or live", () => {
+  it("ignores a Sensor reading line and keeps the verdict", () => {
     const fields = {
       stop_lat: "41.9192",
       stop_lon: "8.7386",
@@ -142,19 +99,23 @@ describe("muted sensor badge", () => {
       record_extracted_at: "2026-08-26T11:14:21Z",
       record_validated: "yes",
     };
-    const muted = parseEvidence({ ...fields, sensor_reading: "muted" });
-    const live = parseEvidence({ ...fields, sensor_reading: LIVE_READING });
-    expect(muted.ok && live.ok).toBe(true);
-    if (!muted.ok || !live.ok) {
+    const plain = parseEvidence(fields);
+    const withLine = parseEvidence({ ...fields, ...fieldsFromDescription("Sensor reading: muted") });
+    expect(plain.ok && withLine.ok).toBe(true);
+    if (!plain.ok || !withLine.ok) {
       return;
     }
-    const without = assessEvidence(muted.evidence, NOW, { id: "x" });
-    const withReading = assessEvidence(live.evidence, NOW, { id: "x" });
-    expect(without.verdict).toBe("READY");
-    expect(withReading.verdict).toBe("READY");
-    expect(withReading.reasons).toEqual(without.reasons);
-    expect(without.sensor.badge).toBe(MUTED_SENSOR_BADGE);
-    expect(withReading.sensor.badge).toBeNull();
+    expect(withLine.evidence).toEqual(plain.evidence);
+    const assessment = assessEvidence(withLine.evidence, NOW, { id: "x" });
+    expect(assessment.verdict).toBe("READY");
+    expect(assessment).not.toHaveProperty("sensor");
+  });
+
+  it("does not mention a sensor badge or a verification subtask in the panel, the actions or the manifest", () => {
+    for (const file of ["src/frontend/index.tsx", "src/actions.ts", "manifest.yml", "README.md"]) {
+      const text = readFileSync(file, "utf8");
+      expect(text, file).not.toMatch(/Muted Sensor|Prediction Only|human.verification|sensor/i);
+    }
   });
 });
 
@@ -188,7 +149,6 @@ describe("built-in cases and assess-landfall", () => {
       rank: 1,
       authority: "public_authority",
     });
-    expect(result.sensor).toEqual({ muted: false, badge: null });
 
     const fields = evidenceToFields(evidenceFromCase(ajaccio!));
     const parsed = parseEvidence(fields);
@@ -207,17 +167,15 @@ describe("built-in cases and assess-landfall", () => {
     expect(marigot.verdict).toBe("BLOCKED");
     expect(marigot.verdictSource).toEqual({ url: ANGUILLA, title: "Road Bay", host: "gov.uk" });
     expect(marigot.citations).toEqual([]);
-    expect(marigot.sensor.badge).toBeNull();
   });
 
-  it("returns the ranked citations and the badge from assess-landfall", async () => {
+  it("returns the verdict source and the ranked citations from assess-landfall", async () => {
     const ajaccio = (await rovoHandler({ caseId: "ajaccio" })) as {
       readOnly: boolean;
       assessment: {
         verdict: string;
         verdictSource: { url: string } | null;
         citations: Array<{ rank: number; url: string }>;
-        sensor: { badge: string | null };
       };
     };
     const marigot = (await rovoHandler({ caseId: "marigot" })) as {
@@ -226,7 +184,6 @@ describe("built-in cases and assess-landfall", () => {
         verdict: string;
         verdictSource: { url: string } | null;
         citations: Array<{ rank: number; url: string }>;
-        sensor: { badge: string | null };
       };
     };
     expect(ajaccio.readOnly).toBe(true);
@@ -238,12 +195,10 @@ describe("built-in cases and assess-landfall", () => {
     });
     expect(ajaccio.assessment.citations.find((citation) => citation.url === AJACCIO_CCI)).toMatchObject({ rank: 3 });
     expect(ajaccio.assessment.citations.some((citation) => citation.url === DOUANE)).toBe(false);
-    expect(ajaccio.assessment.sensor.badge).toBeNull();
     expect(marigot.readOnly).toBe(true);
     expect(marigot.assessment.verdict).toBe("BLOCKED");
     expect(marigot.assessment.verdictSource).toMatchObject({ url: ANGUILLA });
     expect(marigot.assessment.citations).toEqual([]);
-    expect(marigot.assessment.sensor.badge).toBeNull();
   });
 });
 
@@ -262,7 +217,7 @@ describe("assess-landfall authority value", () => {
 });
 
 describe("the issue panel renders both", () => {
-  it("renders each citation as a link and the sensor badge as a lozenge", () => {
+  it("renders the verdict source and each citation as a link", () => {
     const ui = readFileSync("src/frontend/index.tsx", "utf8");
     expect(ui).toContain("Source used for this verdict");
     expect(ui).toContain("Background pages (not used for this verdict)");
@@ -270,12 +225,6 @@ describe("the issue panel renders both", () => {
     expect(ui).toContain("assessment.verdictSource.url");
     expect(ui).toContain("assessment.citations.map((citation) => (");
     expect(ui).toContain("<Link key={citation.url} href={citation.url}>");
-    expect(ui).toContain("response.verdictCreated");
-    expect(ui).toContain("response.verificationCreated");
-    expect(ui).toContain("{assessment.sensor.badge ? (");
-    expect(ui).toContain("<Lozenge appearance=\"moved\" isBold>");
-    expect(ui).toContain("{assessment.sensor.badge}");
-    expect(ui).toContain("Create the human verification subtask");
   });
 });
 

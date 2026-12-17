@@ -1,5 +1,5 @@
 import catalogue from "../data/landfall_cases.json";
-import { citationAuthority, publisherHost, rankPortCitations, sensorStatus } from "./citations";
+import { citationAuthority, publisherHost, rankPortCitations } from "./citations";
 import { evidenceFromCase } from "./evidence";
 import type {
   Assessment,
@@ -208,7 +208,6 @@ export function assessEvidence(
     sources: evidenceSources(evidence),
     verdictSource: verdictSourceOf(evidence),
     citations: rankPortCitations(backgroundPages(evidence)),
-    sensor: sensorStatus(evidence.sensorReading),
   };
 }
 

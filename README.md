@@ -9,7 +9,7 @@ Category: **Specialized Industries** (maritime and logistics port-call formaliti
 1. A work item carries landfall evidence: the route stop position, the stop zone, and the official port record (position, zone, extraction date, validated yes or no).
 2. The **Landfall Desk** panel on the issue reads that evidence, runs the rules below, and shows the verdict with the reasons. Edit the issue (or the form) and the next assessment follows. The panel does not write the verdict onto the issue: each load recomputes it. The subtask idempotency record in Forge KVS keeps the verdict string from the moment the subtask was created.
 3. The **Landfall Desk** Rovo agent and the **Landfall Desk MCP** tool (`assess-landfall`) take an issue key (or the issue the user is viewing) and return the same verdict. They are read-only and run as the invoking user.
-4. If the verdict is `NEEDS_REVIEW` or `BLOCKED`, one button creates the follow-up subtask, once per issue and verdict. The same click also creates one human-verification subtask when the issue has a sensor reading field with no usable reading (a muted sensor). A `READY` verdict with a muted sensor shows that button for the verification subtask only. An issue with no sensor reading field shows no badge and no verification button.
+4. If the verdict is `NEEDS_REVIEW` or `BLOCKED`, one button creates the follow-up subtask, once per issue and verdict.
 
 If the evidence is incomplete, there is **no verdict**: the panel, the agent and the tool say exactly what is missing. A landfall with no official record at all is a legitimate `NEEDS_REVIEW` (`NO_OFFICIAL_RECORD`), not an error.
 
@@ -31,7 +31,6 @@ All Jira reads use the official REST API as the current user (`asUser`), so a us
 | Record latitude, Record longitude, Record zone MRGID, Record extracted at, Record validated | all five, if any record field is given | `Record extracted at` is an ISO instant (`2026-08-26T11:14:21Z`) or a calendar day, which `parseEvidence` stores as `YYYY-MM-DDT00:00:00Z`. `Record validated` is accepted by `parseBoolean` in `src/domain/evidence.ts` as yes, true, oui, y, 1 or no, false, non, n, 0. A partly filled record is reported, never guessed. |
 | Record id, Record name, Record zone name, Record URL | no | Display and traceability. The record URL is shown first as the source used for this verdict. |
 | Port citation URLs | no | Background pages, not used for the verdict. An entry is a URL, or `URL \| title`, and entries are separated by ` \|\| `. Ranked from the web address only: 1 public-authority host (`gov`, `mil`, `gouv`, `gob`, `govt`, `gouv.qc.ca`), 2 national hydrographic service (SHOM, NOAA), 3 other sources. A domain that only looks like a port is rank 3. Directories and blogs stay at rank 3. The panel shows the class in words ("Public authority", "Hydrographic service", "Other source") before each title, not the rank number. |
-| Sensor reading | no | The only accepted value is a number with a unit, a UTC time, and a source: `<number> <unit> at <ISO-8601 instant> from <source>`. A bare number, or a bare word such as `live`, `measured` or `observed`, is not a reading. Missing or blank means there is no sensor in the data: no badge and no verification subtask. Any other value shows the Muted Sensor / Prediction Only badge. The badge does not change the verdict. |
 
 ## Judge path (under 3 minutes, offline)
 
@@ -45,7 +44,7 @@ Node.js 22 or newer (`package.json` `engines`, and `app.runtime.name: nodejs22.x
 
 `npm test` is `vitest run`. On this tree it reports **102 tests passed, 7 files**. `npm run typecheck` is `tsc --noEmit` and exits 0. `npm run test:watch` is the same suite under `vitest` (watch mode). There is no other npm script.
 
-The tests run the PICO vectors, the parsing of fields, description and property, the assessment of arbitrary inputs (including 300 pseudo-random ones checked against the PICO evaluator), port citation ranking, the muted-sensor badge, the panel and the Rovo action against a fake Jira client, the subtask and seed flows, and the manifest.
+The tests run the PICO vectors, the parsing of fields, description and property, the assessment of arbitrary inputs (including 300 pseudo-random ones checked against the PICO evaluator), port citation ranking, the verdict source, the panel and the Rovo action against a fake Jira client, the subtask and seed flows, and the manifest.
 
 ## Examples: Ajaccio and Marigot
 
@@ -78,7 +77,7 @@ This repository records a Forge production deployment of version 2.0.0, and desc
 6. Optional, Rovo Studio: add the **Landfall Desk MCP** tool (`rovo:mcp` module key `landfall-desk-mcp`, name `Landfall Desk MCP`) to a custom agent. The tool is the same read-only `GET` action, with an optional `issueKey` and a fallback to `context.jira.issueKey` (`src/rovo.ts`). The manifest marks the module with the Preview comment in `manifest.yml`. Atlassian documents external clients separately ([Rovo MCP](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-mcp/)). In this repository the action calls `api.asUser().requestJira` only (`src/jira.ts`). It does not call `asApp()`. A non-OK issue read is returned as `status: "ERROR"` (`src/issue-assessment.ts`). `asApp()` is used only by the seed (`src/seed.ts`).
 7. Optional demo data: `src/seed.ts` creates one issue per example, as the app. The summaries are `BM-LANDFALL-AJACCIO — Ajaccio` and `BM-LANDFALL-MARIGOT — Marigot` (the issue key is whatever Jira assigns). Labels are `bm-landfall-demo` plus `landfall-ajaccio` or `landfall-marigot`. Each issue stores the example as description lines and as the `bm.landfall.evidence` property. The invoke command is in [docs/J1_CHECKLIST.md](docs/J1_CHECKLIST.md), section 6.
 
-The "Create the recommended subtask" button writes to Jira as the current user. It is rendered when the verdict is not `READY`, and also when the Muted Sensor / Prediction Only badge is showing, including a `READY` verdict with a muted sensor (`src/frontend/index.tsx`). An issue with no sensor reading field never shows the badge or this button for a `READY` verdict. A verdict that is not `READY` still creates the verdict follow-up. A muted sensor creates a separate human-verification subtask (`bm.landfall.subtask.<issueId>.human-verification`), once per issue. `assess-landfall` stays read-only and does not create it. Saving the evidence form writes one issue property as the current user. The seed is the other write path, and it runs as the app. The MIT licence is in [LICENSE](LICENSE).
+The "Create the recommended subtask" button writes to Jira as the current user. It is rendered only when the verdict is not `READY` (`src/frontend/index.tsx`), so it appears for `NEEDS_REVIEW` and `BLOCKED`. Saving the evidence form writes one issue property as the current user. The seed is the other write path, and it runs as the app. The MIT licence is in [LICENSE](LICENSE).
 
 ### Install or redeploy with the Forge CLI
 
@@ -178,7 +177,7 @@ Needs review, when nothing above applies, if any of these is true:
 
 Ready only when none of these apply. A blocking reason outranks a review reason. Every triggered reason is listed in the order `ZONE_MISMATCH`, `GAP_OVER_LIMIT`, `SOURCE_EXPIRED`, `NOT_VALIDATED`, `GAP_REVIEW`, `SOURCE_AGING`, `NO_OFFICIAL_RECORD`, `SOURCE_DATE_INVALID`.
 
-Port citation rank and the Muted Sensor / Prediction Only badge are not verdict inputs. They do not add a reason and they do not change `READY`, `NEEDS_REVIEW`, or `BLOCKED`.
+Port citation rank is not a verdict input. It does not add a reason and they do not change `READY`, `NEEDS_REVIEW`, or `BLOCKED`.
 
 The NaviMap uncertainty profile sizes a halo in the spatial app. It is stored on the case and is not a verdict input.
 
@@ -193,7 +192,7 @@ Forge resolves function handlers relative to `src/`.
 | `src/data/landfall_cases.json` | The two example escales, the bundle provenance, and supplementary context |
 | `src/data/evaluator_test_vectors.json` | The PICO golden vectors, byte-identical to the upstream file |
 | `src/domain/evaluator.ts` | Haversine, age, the verdict rules, and `assessEvidence` for any evidence |
-| `src/domain/citations.ts` | Background-page rank (1 public-authority host, 2 hydrographic service, 3 other) and the muted-sensor badge. No Forge import and no `fetch` |
+| `src/domain/citations.ts` | Background-page rank (1 public-authority host, 2 hydrographic service, 3 other) No Forge import and no `fetch` |
 | `src/domain/evidence.ts` | Reading evidence from the issue property, labelled fields and description (ADF), parsing and validation |
 | `src/domain/types.ts` | Shared types |
 | `src/domain/cases.ts` | Loads the bundle clock and the two examples, and their form prefill |
@@ -203,9 +202,9 @@ Forge resolves function handlers relative to `src/`.
 | `src/panel.ts` | What the panel loads and saves, including optional graph context |
 | `src/resolvers/index.ts` | Panel resolver: `loadPanel`, `saveEvidence`, `createSubtask`. The issue comes from the request context |
 | `src/seed.ts` | Optional, idempotent creation of the two example issues, as the app |
-| `src/actions.ts` | Idempotent subtask creation, as the current user. KVS key `bm.landfall.subtask.<issueId>.<verdict>` with the verdict lowercased and `_` turned into `-` (`needs-review`, `blocked`), plus `bm.landfall.subtask.<issueId>.human-verification` when the sensor is muted |
+| `src/actions.ts` | Idempotent subtask creation, as the current user. KVS key `bm.landfall.subtask.<issueId>.<verdict>` with the verdict lowercased and `_` turned into `-` (`needs-review`, `blocked`) |
 | `src/rovo.ts` | Read-only `assess-landfall` for the agent and the MCP tool. Ignores any clock supplied by the model |
-| `src/frontend/index.tsx` | UI Kit panel: verdict, muted-sensor badge, verdict source, background-page links, reasons, optional graph comments, evidence form, example buttons |
+| `src/frontend/index.tsx` | UI Kit panel: verdict, verdict source, background-page links, reasons, optional graph comments, evidence form, example buttons |
 | `tests/` | PICO vectors; evidence parsing; arbitrary-input assessment; panel, Rovo action, subtask and seed against a fake Jira; manifest |
 | `docs/J1_CHECKLIST.md` | Manual Atlassian steps for the association |
 

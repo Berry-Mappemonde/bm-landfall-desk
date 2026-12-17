@@ -41,11 +41,8 @@ interface SaveResponse {
 interface SubtaskResponse {
   ok: boolean;
   created?: boolean;
-  verdictCreated?: boolean;
-  verificationCreated?: boolean;
   error?: string;
-  record?: { issueKey: string; verdict?: string };
-  verification?: { issueKey: string };
+  record?: { issueKey: string };
 }
 
 const App = () => {
@@ -108,8 +105,10 @@ const App = () => {
       const response = (await invoke("createSubtask")) as SubtaskResponse;
       if (!response.ok) {
         setNotice(response.error ?? "Subtask creation failed.");
+      } else if (response.created) {
+        setNotice(`Subtask ${response.record?.issueKey ?? ""} created.`);
       } else {
-        setNotice(subtaskNotice(response));
+        setNotice(`Subtask ${response.record?.issueKey ?? ""} already exists for this verdict.`);
       }
     } catch {
       setNotice("Subtask creation failed.");
@@ -247,11 +246,6 @@ const AssessmentCard = (props: {
         <Lozenge appearance={lozengeAppearance(assessment.verdict)} isBold>
           {assessment.verdict}
         </Lozenge>
-        {assessment.sensor.badge ? (
-          <Lozenge appearance="moved" isBold>
-            {assessment.sensor.badge}
-          </Lozenge>
-        ) : null}
       </Inline>
       {assessment.gapKmDisplay ? <Text>Gap {assessment.gapKmDisplay} km</Text> : null}
       {assessment.ageDays !== null ? <Text>Record age {assessment.ageDays} days</Text> : null}
@@ -293,13 +287,9 @@ const AssessmentCard = (props: {
           </Text>
         ),
       )}
-      {assessment.verdict !== "READY" || assessment.sensor.muted ? (
+      {assessment.verdict !== "READY" ? (
         <Button appearance="primary" isDisabled={props.pendingSubtask} onClick={() => props.onCreateSubtask()}>
-          {props.pendingSubtask
-            ? "Creating…"
-            : assessment.sensor.muted && assessment.verdict === "READY"
-              ? "Create the human verification subtask"
-              : "Create the recommended subtask"}
+          {props.pendingSubtask ? "Creating…" : "Create the recommended subtask"}
         </Button>
       ) : null}
     </Stack>
@@ -352,29 +342,6 @@ const GraphContextCard = (props: { graph: PanelState["graph"] }) => {
     </Stack>
   );
 };
-
-/** One sentence per subtask, from that subtask's own created flag. */
-function subtaskNotice(response: SubtaskResponse): string {
-  const lines: string[] = [];
-  const followUp = response.record && response.record.verdict !== "HUMAN_VERIFICATION" ? response.record : undefined;
-  if (followUp) {
-    lines.push(
-      response.verdictCreated
-        ? `Subtask ${followUp.issueKey} created.`
-        : `Subtask ${followUp.issueKey} already exists for this verdict.`,
-    );
-  }
-  const verification =
-    response.verification ?? (response.record?.verdict === "HUMAN_VERIFICATION" ? response.record : undefined);
-  if (verification) {
-    lines.push(
-      response.verificationCreated
-        ? `Human verification ${verification.issueKey} created.`
-        : `Human verification ${verification.issueKey} already exists.`,
-    );
-  }
-  return lines.join(" ");
-}
 
 function fieldsOf(state: PanelState): FormValues {
   return "fields" in state.result ? ({ ...state.result.fields } as FormValues) : {};

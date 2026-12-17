@@ -30,7 +30,6 @@ export const EVIDENCE_FIELD_KEYS = [
   "record_validated",
   "record_url",
   "citation_urls",
-  "sensor_reading",
 ] as const;
 
 export type EvidenceFieldKey = (typeof EVIDENCE_FIELD_KEYS)[number];
@@ -54,7 +53,6 @@ export const EVIDENCE_FIELD_LABELS: Record<EvidenceFieldKey, string> = {
   record_validated: "Record validated",
   record_url: "Record URL",
   citation_urls: "Port citation URLs",
-  sensor_reading: "Sensor reading",
 };
 
 const RECORD_KEYS = EVIDENCE_FIELD_KEYS.filter((key) => key.startsWith("record_"));
@@ -365,7 +363,6 @@ export function parseEvidence(fields: EvidenceFields, defaults: { stopName?: str
       },
       record,
       ...(citations.length ? { citations } : {}),
-      ...(fields.sensor_reading !== undefined ? { sensorReading: fields.sensor_reading } : {}),
     },
   };
 }
@@ -456,9 +453,6 @@ export function evidenceToFields(evidence: LandfallEvidence): EvidenceFields {
   }
   if (evidence.citations?.length) {
     fields.citation_urls = formatCitationField(evidence.citations);
-  }
-  if (evidence.sensorReading !== undefined) {
-    fields.sensor_reading = evidence.sensorReading;
   }
   return fields;
 }
