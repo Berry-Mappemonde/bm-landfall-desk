@@ -82,7 +82,7 @@ export interface AssessmentSource {
 /** 1 public-authority host (gov, mil, gouv), 2 national hydrographic service, 3 other sources. */
 export type CitationRank = 1 | 2 | 3;
 
-export type CitationAuthority = "port_authority" | "hydrographic_service" | "other";
+export type CitationAuthority = "public_authority" | "hydrographic_service" | "other";
 
 /** A clickable background page. Rank is the web-address class, not a quality score and not a verdict input. */
 export interface PortCitation {

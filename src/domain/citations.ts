@@ -5,7 +5,7 @@ import type { CitationAuthority, CitationRank, PortCitation, SensorStatus } from
  *
  * Authority is decided from the URL only. Nothing is fetched, and a citation
  * has no separate known official site (`official_site` in the modules below).
- * Rank 1 is a public-authority host from the web address only: the government
+ * Rank 1 (`public_authority`) is a public-authority host from the web address only: the government
  * suffixes already copied from Blue-Intelligence-V3
  * `backend/app/services/capitaineries_v3/authority.py` (`gov`, `mil`,
  * `_GOVERNMENT_LABELS`) and `backend/app/services/marinas_v3/authority.py`
@@ -20,7 +20,7 @@ import type { CitationAuthority, CitationRank, PortCitation, SensorStatus } from
 export const MUTED_SENSOR_BADGE = "Muted Sensor / Prediction Only";
 
 const RANK: Record<CitationAuthority, CitationRank> = {
-  port_authority: 1,
+  public_authority: 1,
   hydrographic_service: 2,
   other: 3,
 };
@@ -160,7 +160,7 @@ export function citationAuthority(url: string): CitationAuthority | undefined {
     return "hydrographic_service";
   }
   if (isGovernmentHost(host)) {
-    return "port_authority";
+    return "public_authority";
   }
   return "other";
 }

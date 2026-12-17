@@ -39,8 +39,8 @@ describe("port citation authority", () => {
       { url: BLOG, title: "Blog" },
     ]);
     expect(ranked.map((citation) => [citation.rank, citation.authority, citation.url])).toEqual([
-      [1, "port_authority", ANGUILLA],
-      [1, "port_authority", DOUANE],
+      [1, "public_authority", ANGUILLA],
+      [1, "public_authority", DOUANE],
       [2, "hydrographic_service", NOAA],
       [2, "hydrographic_service", SHOM],
       [3, "other", AJACCIO_PROCEDURE],
@@ -72,10 +72,10 @@ describe("port citation authority", () => {
     expect(publisherHost("https://user:pass@shom.fr/secret")).toBe("");
     expect(citationAuthority("https://www.shom.fr/")).toBe("hydrographic_service");
     expect(citationAuthority(NOAA)).toBe("hydrographic_service");
-    expect(citationAuthority(ANGUILLA)).toBe("port_authority");
-    expect(citationAuthority("https://premar-mediterranee.gouv.fr/arretes/a.pdf")).toBe("port_authority");
-    expect(citationAuthority("https://www.navy.mil/")).toBe("port_authority");
-    expect(citationAuthority("https://www.gouv.qc.ca/")).toBe("port_authority");
+    expect(citationAuthority(ANGUILLA)).toBe("public_authority");
+    expect(citationAuthority("https://premar-mediterranee.gouv.fr/arretes/a.pdf")).toBe("public_authority");
+    expect(citationAuthority("https://www.navy.mil/")).toBe("public_authority");
+    expect(citationAuthority("https://www.gouv.qc.ca/")).toBe("public_authority");
     expect(citationAuthority("https://www.port-of-spam.com")).toBe("other");
     expect(citationAuthority("https://www.mairie-paris.fr")).toBe("other");
     expect(citationAuthority("https://port-de-plaisance-example.com")).toBe("other");
@@ -163,8 +163,8 @@ describe("built-in cases and assess-landfall", () => {
     expect(result.verdictSource).toEqual({ url: DOUANE, title: "Ajaccio" });
     expect(result.citations.map((citation) => citation.url).sort()).toEqual(shown.map((item) => item.url).sort());
     expect(result.citations.map((citation) => [citation.rank, citation.authority])).toEqual([
-      [1, "port_authority"],
-      [1, "port_authority"],
+      [1, "public_authority"],
+      [1, "public_authority"],
       [3, "other"],
       [3, "other"],
       [3, "other"],
@@ -176,7 +176,7 @@ describe("built-in cases and assess-landfall", () => {
     expect(result.citations.find((citation) => citation.url.includes("premar-mediterranee"))).toMatchObject({
       title: "Arrêté préfectoral n° 286/2026",
       rank: 1,
-      authority: "port_authority",
+      authority: "public_authority",
     });
     expect(result.sensor).toEqual({ muted: true, badge: MUTED_SENSOR_BADGE });
 
@@ -234,6 +234,20 @@ describe("built-in cases and assess-landfall", () => {
     expect(marigot.assessment.verdictSource).toMatchObject({ url: ANGUILLA });
     expect(marigot.assessment.citations).toEqual([]);
     expect(marigot.assessment.sensor.badge).toBe(MUTED_SENSOR_BADGE);
+  });
+});
+
+describe("assess-landfall authority value", () => {
+  it("calls a gov, mil or gouv host a public authority, never a port authority", async () => {
+    const ajaccio = (await rovoHandler({ caseId: "ajaccio" })) as {
+      assessment: { citations: Array<{ url: string; authority: string }> };
+    };
+    const ban = ajaccio.assessment.citations.find(
+      (citation) => citation.url === "https://www.data.gouv.fr/datasets/base-adresse-nationale",
+    );
+    expect(ban).toMatchObject({ authority: "public_authority" });
+    expect(JSON.stringify(ajaccio)).not.toContain("port_authority");
+    expect(citationAuthority("https://www.data.gouv.fr/datasets/base-adresse-nationale")).toBe("public_authority");
   });
 });
 
