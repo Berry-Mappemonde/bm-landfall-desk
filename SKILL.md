@@ -13,7 +13,7 @@ description: Read-only landfall verdict (READY, NEEDS_REVIEW or BLOCKED) for a J
 
 ## Purpose
 
-Read a Jira issue's landfall evidence and return a deterministic verdict (`READY`, `NEEDS_REVIEW`, `BLOCKED`) with every reason, the assessment clock, ranked port citations, and the **Muted Sensor / Prediction Only** badge when sensor data is missing. The action is **read-only**: it creates or updates nothing. The same logic powers the issue panel, the Rovo agent, and the MCP tool.
+Read a Jira issue's landfall evidence and return a deterministic verdict (`READY`, `NEEDS_REVIEW`, `BLOCKED`) with every reason, the assessment clock, the record page the verdict used (`verdictSource`), and ranked background pages (`citations`). The action is **read-only**: it creates or updates nothing. The same logic powers the issue panel, the Rovo agent, and the MCP tool.
 
 ---
 
@@ -30,7 +30,11 @@ Only one of `issueKey` or `caseId` is used. If neither is provided, the action r
 
 ## Outputs
 
+Every example below is real output of `runAssessment` in `src/rovo.ts` at clock `2026-12-06`, with a fake Jira client and no Teamwork Graph context (so `graph` is `UNAVAILABLE`).
+
 ### Success (`status: "ASSESSED"`)
+
+Issue `LAND-12` whose description holds the Ajaccio example lines (the lines the seed writes). `verdictSource` is the record page; it is not repeated in `citations`. The geocoding endpoint `data.geopf.fr` is not a citation.
 
 ```json
 {
@@ -40,10 +44,10 @@ Only one of `issueKey` or `caseId` is used. If neither is provided, the action r
   "issueKey": "LAND-12",
   "assessment": {
     "caseId": "LAND-12",
-    "name": "Ajaccio arrival",
+    "name": "Ajaccio (Corse)",
     "verdict": "READY",
     "assessmentClock": "2026-12-06",
-    "gapKm": 0.804743,
+    "gapKm": 0.8047428022398733,
     "gapKmDisplay": "0.8",
     "ageDays": 102,
     "zoneMatch": true,
@@ -52,39 +56,43 @@ Only one of `issueKey` or `caseId` is used. If neither is provided, the action r
     "reasons": [],
     "recommendedAction": "Offer this landfall for human validation. The stop and the validated record share an EEZ, the unrounded gap is under 1 km, and the record is fresher than 180 days.",
     "sources": [
-      { "id": "route-stop", "title": "Route stop Ajaccio arrival", "detail": "lat 41.9192, lon 8.7386; zone MRGID 5677 (French Exclusive Economic Zone)" },
-      { "id": "6f5fe17a-0790-433a-bf93-ccf1caa83212", "title": "Ajaccio (official record)", "url": "https://www.douane.gouv.fr/...", "detail": "id 6f5fe17a-0790-433a-bf93-ccf1caa83212; lat 41.9263991, lon 8.7376029; extracted_at 2026-08-26T11:14:21Z; validated true; zone MRGID 5677 (France)" }
+      {"id": "route-stop", "title": "Route stop Ajaccio (Corse)", "detail": "lat 41.9192, lon 8.7386; zone MRGID 5677 (French Exclusive Economic Zone)"},
+      {"id": "6f5fe17a-0790-433a-bf93-ccf1caa83212", "title": "Ajaccio (official record)", "url": "https://www.douane.gouv.fr/particuliers/vous-naviguez/vous-naviguez-en-provenance-ou-destination-dun-pays-non-membre-de", "detail": "id 6f5fe17a-0790-433a-bf93-ccf1caa83212; lat 41.9263991, lon 8.7376029; extracted_at 2026-08-26T11:14:21Z; validated true; zone MRGID 5677 (French Exclusive Economic Zone)"}
     ],
+    "verdictSource": {"url": "https://www.douane.gouv.fr/particuliers/vous-naviguez/vous-naviguez-en-provenance-ou-destination-dun-pays-non-membre-de", "title": "Ajaccio", "host": "douane.gouv.fr"},
     "citations": [
-      { "url": "https://ajaccio-port.cci.corsica/acteurs-portuaires/", "title": "Port d'Ajaccio — acteurs portuaires", "rank": 1, "authority": "port_authority" },
-      { "url": "https://ajaccio-port.cci.corsica/procedure/", "title": "Port d'Ajaccio — procédures", "rank": 1, "authority": "port_authority" },
-      { "url": "https://ajaccio-port.cci.corsica/contacter-la-cci/", "title": "Port d'Ajaccio — contact", "rank": 1, "authority": "port_authority" },
-      { "url": "https://premar-mediterranee.gouv.fr/uploads/mediterranee/arretes/a3004b33544c479c5308b9c47ed93121.pdf", "title": "Arrêté préfectoral n° 286/2026", "rank": 3, "authority": "other" },
-      { "url": "https://data.geopf.fr/geocodage/search", "title": "Géoplateforme / BAN address index", "rank": 3, "authority": "other" },
-      { "url": "https://www.data.gouv.fr/datasets/base-adresse-nationale", "title": "Base Adresse Nationale", "rank": 3, "authority": "other" },
-      { "url": "https://www.douane.gouv.fr/particuliers/vous-naviguez/vous-naviguez-en-provenance-ou-destination-dun-pays-non-membre-de", "title": "Ajaccio (official record)", "rank": 3, "authority": "other" }
-    ],
-    "sensor": { "muted": true, "badge": "Muted Sensor / Prediction Only" }
+      {"url": "https://premar-mediterranee.gouv.fr/uploads/mediterranee/arretes/a3004b33544c479c5308b9c47ed93121.pdf", "title": "Arrêté préfectoral n° 286/2026", "rank": 1, "authority": "public_authority"},
+      {"url": "https://www.data.gouv.fr/datasets/base-adresse-nationale", "title": "Base Adresse Nationale", "rank": 1, "authority": "public_authority"},
+      {"url": "https://ajaccio-port.cci.corsica/acteurs-portuaires/", "title": "Port d'Ajaccio — acteurs portuaires", "rank": 3, "authority": "other"},
+      {"url": "https://ajaccio-port.cci.corsica/procedure/", "title": "Port d'Ajaccio — procédures", "rank": 3, "authority": "other"},
+      {"url": "https://ajaccio-port.cci.corsica/contacter-la-cci/", "title": "Port d'Ajaccio — contact", "rank": 3, "authority": "other"}
+    ]
   },
-  "evidenceOrigin": { "stop_lat": "description", "stop_lon": "description", ... },
-  "graph": { "status": "AVAILABLE", "comments": [...], "truncated": false }
+  "evidenceOrigin": {"stop_name": "description", "stop_lat": "description", "stop_lon": "description", "stop_zone_mrgid": "description", "stop_zone_name": "description", "record_id": "description", "record_name": "description", "record_lat": "description", "record_lon": "description", "record_zone_mrgid": "description", "record_zone_name": "description", "record_extracted_at": "description", "record_validated": "description", "record_url": "description", "citation_urls": "description"},
+  "graph": {"status": "UNAVAILABLE", "reason": "Teamwork Graph was not called (no cloud id or issue id)."}
 }
 ```
 
 ### Incomplete Evidence (`status: "INCOMPLETE"`)
+
+Issue `LAND-13` whose description has only `Record latitude: 41.9`.
 
 ```json
 {
   "readOnly": true,
   "status": "INCOMPLETE",
   "assessmentClock": "2026-12-06",
-  "issueKey": "LAND-12",
+  "issueKey": "LAND-13",
   "problems": [
     "Stop latitude is missing.",
-    "Stop longitude is missing."
+    "Stop longitude is missing.",
+    "Record longitude is missing.",
+    "Record zone MRGID is missing.",
+    "Record extracted at is missing.",
+    "Record validated is missing (yes or no)."
   ],
   "howToFix": "Add the landfall evidence to the issue: use the Landfall Desk panel form, or put lines such as 'Stop latitude: 41.9192' in the description. No verdict is given for incomplete evidence.",
-  "graph": { "status": "UNAVAILABLE", "reason": "Teamwork Graph was not called (no cloud id or issue id)." }
+  "graph": {"status": "UNAVAILABLE", "reason": "Teamwork Graph was not called (no cloud id or issue id)."}
 }
 ```
 
@@ -97,7 +105,7 @@ Only one of `issueKey` or `caseId` is used. If neither is provided, the action r
   "assessmentClock": "2026-12-06",
   "issueKey": "LAND-404",
   "error": "Could not read issue LAND-404. The issue does not exist or you cannot see it.",
-  "graph": { "status": "UNAVAILABLE", "reason": "..." }
+  "graph": {"status": "UNAVAILABLE", "reason": "Teamwork Graph was not called (no cloud id or issue id)."}
 }
 ```
 
@@ -110,9 +118,11 @@ Only one of `issueKey` or `caseId` is used. If neither is provided, the action r
   "example": true,
   "assessmentClock": "2026-12-06",
   "issueKey": null,
-  "assessment": { ... }
+  "assessment": { "...": "same shape as above" }
 }
 ```
+
+No `evidenceOrigin` and no `graph` key: an example never reads Jira or Teamwork Graph.
 
 ---
 
@@ -138,23 +148,13 @@ A blocking reason outranks a review reason. Every triggered reason is listed in 
 
 ## Port Citation Ranking
 
-Citations are sorted by **authority**, not quality:
+`verdictSource` is the record URL (the page the verdict used). It is shown first and is not ranked. Background pages (`citations`) are not verdict inputs. They are sorted by the class of their web address, not by quality:
 
-1. **Rank 1 — Official Port Authority** (e.g. `port-ajaccio.cci.corsica`, `capitainerie-*`, `autoridad-portuaria-*`, `mairie-*`, `ville-*`, `cci-*`, `harbor-master-*`, `ports-de-*`)
-2. **Rank 2 — National Hydrographic Service** (SHOM `shom.fr`, NOAA `noaa.gov` and subdomains)
-3. **Rank 3 — Other sources** (everything else http(s))
+1. **Rank 1, `public_authority`**: a public-authority host. A `.gov` or `.mil` host, `gov`, `gouv`, `gob` or `govt` followed by a two-letter country code (`gov.uk`, `data.gouv.fr`, `premar-mediterranee.gouv.fr`), or `gouv.qc.ca`. This is a government host, not necessarily the port authority.
+2. **Rank 2, `hydrographic_service`**: SHOM (`shom.fr`) or NOAA (`noaa.gov`), with subdomains. A NOAA host stays rank 2 even though it is a `.gov` host.
+3. **Rank 3, `other`**: every other http(s) page. This includes names that only look like a port or a town (`ajaccio-port.cci.corsica`, `mairie-paris.fr`, `port-de-plaisance-example.com`), directories and social sites (for example Wikipedia, OpenStreetMap, Facebook), and any `/blog` path, even on a government host.
 
-Authority is decided from the URL host only; nothing is fetched. Duplicate URLs keep the first title. Non-http(s) URLs are dropped.
-
----
-
-## Muted Sensor / Prediction Only Badge
-
-- **Shown** when `sensorReading` is missing, blank, or not a live reading.
-- **Live readings**: a number (e.g. `1.2`, `1,25`), or `live`, `measured`, `observed`, `yes`, `true` (case-insensitive).
-- **Badge text**: `Muted Sensor / Prediction Only`
-- **Does not change the verdict**. It is an independent signal.
-- When muted, the issue panel creates a **human-verification subtask** (once per issue). The action itself does not create it.
+Authority is decided from the URL only; nothing is fetched. Order inside a rank is the input order. A repeated URL keeps its first title. Non-http(s) URLs and URLs with a user name or password are dropped. The issue panel writes the class in words before each title ("Public authority · Arrêté préfectoral n° 286/2026"), not the rank number.
 
 ---
 
@@ -177,15 +177,14 @@ The first source that provides a field wins. The panel reports a count per origi
 | Record latitude, longitude, zone MRGID, extracted at, validated | all five if any record field given | Partly filled record = problem, never guessed |
 | Record extracted at | if record given | ISO instant (`2026-08-26T11:14:21Z`) or calendar day (`2026-08-26` → `2026-08-26T00:00:00Z`) |
 | Record validated | if record given | `yes`/`true`/`oui`/`y`/`1` or `no`/`false`/`non`/`n`/`0` |
-| Port citation URLs | no | Space-separated http(s) links; ranked with record URL |
-| Sensor reading | no | Number or live/measured/observed; missing → muted badge |
+| Port citation URLs | no | Background pages only. An entry is `URL` or `URL \| title`; entries are separated by ` \|\| `. Only the first ` \| ` separates the URL, so a title may contain ` \| `. A field with no ` \| ` is read as space-separated URLs. The record URL is the verdict source and is not listed again |
 
 ---
 
 ## Limits
 
 - **Read-only**: no Jira writes, no property writes, no subtask creation.
-- **No external calls**: does not fetch citation URLs, does not call maritime APIs, does not call the harbor bundle.
+- **No external calls**: does not fetch citation URLs and calls no maritime API. It reads only Jira and, optionally, Teamwork Graph.
 - **No date input**: assessment clock is the server's current UTC day (`new Date()`).
 - **Teamwork Graph optional**: calls `jiraWorkItemComments` curated query as the current user; `UNAVAILABLE` or missing scopes leave the verdict unchanged.
 - **Forge runtime**: Node.js 22 (`nodejs22.x`).
@@ -198,21 +197,21 @@ The first source that provides a field wins. The panel reports a count per origi
 ### Ajaccio (`caseId: "ajaccio"`)
 
 - **Verdict**: `READY`
-- **Gap**: 0.8 km (unrounded 0.804743 km)
+- **Gap**: 0.8 km (unrounded 0.8047428022398733 km)
 - **Age**: 102 days (record extracted 2026-08-26T11:14:21Z, clock 2026-12-06)
-- **Zone match**: true (both MRGID 5677, French EEZ)
-- **Citations**: 7 total — 3 port authority (CCI Ajaccio), 4 other (préfecture maritime, Géoplateforme, BAN, Douane)
-- **Sensor**: muted (no reading in example) → badge shown
+- **Zone match**: true (stop and record MRGID 5677, `French Exclusive Economic Zone`)
+- **Verdict source**: the record page on `douane.gouv.fr`, title "Ajaccio"
+- **Background pages**: 5. Two `public_authority` (préfecture maritime arrêté PDF on `premar-mediterranee.gouv.fr`, Base Adresse Nationale on `data.gouv.fr`), three `other` (CCI Ajaccio pages on `ajaccio-port.cci.corsica`). The geocoding endpoint is not shown.
 
 ### Marigot (`caseId: "marigot"`)
 
 - **Verdict**: `BLOCKED`
-- **Gap**: 12.9 km (unrounded 12.949129 km)
+- **Gap**: 12.9 km (unrounded 12.949129443501562 km)
 - **Age**: 102 days (record extracted 2026-08-26T10:43:01Z)
-- **Zone mismatch**: stop MRGID 8495 (French EEZ, Collectivity of Saint Martin) vs record MRGID 8412 (British EEZ, Anguilla)
+- **Zone mismatch**: stop MRGID 8495 (`French Exclusive Economic Zone (Collectivity of Saint Martin)`) vs record MRGID 8412 (`British Exclusive Economic Zone (Anguilla)`)
 - **Reasons**: `ZONE_MISMATCH`, `GAP_OVER_LIMIT`
-- **Citations**: 1 other (UK Gov entry requirements for Anguilla)
-- **Sensor**: muted → badge shown
+- **Verdict source**: the gov.uk Anguilla entry requirements page, title "Road Bay"
+- **Background pages**: none
 
 ---
 
@@ -239,13 +238,13 @@ Exposed to custom agents in Rovo Studio.
 
 ```bash
 npm ci
-npm test          # vitest run — 101 tests passed, 7 files
+npm test          # vitest run — 109 tests passed, 8 files
 npm run typecheck # tsc --noEmit — exits 0
 ```
 
 The test suite covers:
 - PICO golden vectors (`src/data/evaluator_test_vectors.json`)
-- Port citation ranking and muted sensor badge
+- Verdict source and background-page ranking
 - Evidence parsing from property, fields, description (ADF)
 - Arbitrary-input assessment (300 pseudo-random inputs vs PICO evaluator)
 - Rovo action against a fake Jira client (issue reads, examples, incomplete, error)
@@ -260,10 +259,10 @@ The test suite covers:
 |------|------|
 | `src/rovo.ts` | Read-only action handler (`handler`, `runAssessment`) |
 | `src/issue-assessment.ts` | `assessIssue` — reads issue, merges sources, parses, evaluates |
-| `src/domain/evaluator.ts` | `evaluateHarbor`, `assessEvidence` — verdict rules, haversine, age, citations, sensor |
-| `src/domain/citations.ts` | `rankPortCitations`, `sensorStatus`, `needsHumanVerification` |
+| `src/domain/evaluator.ts` | `evaluateHarbor`, `assessEvidence` — verdict rules, haversine, age, verdict source, citations |
+| `src/domain/citations.ts` | `citationAuthority`, `rankPortCitations` |
 | `src/domain/evidence.ts` | Reading/parsing evidence from property, fields, description |
-| `src/domain/types.ts` | Shared TypeScript types (`Assessment`, `PortCitation`, `SensorStatus`, `Verdict`, `ReasonCode`, ...) |
+| `src/domain/types.ts` | Shared TypeScript types (`Assessment`, `PortCitation`, `VerdictSource`, `Verdict`, `ReasonCode`, ...) |
 | `src/domain/cases.ts` | Built-in examples (`ajaccio`, `marigot`) and bundle clock |
 | `src/actions.ts` | Idempotent subtask creation (panel button only, not the action) |
 | `manifest.yml` | `action` module, `rovo:agent`, `rovo:mcp`, `app.rovo` metadata |
