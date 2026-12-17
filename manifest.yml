@@ -58,8 +58,9 @@ modules:
         and never pass a date: the assessment clock is set by the server.
         Report the verdict, the assessment clock, every reason, the gap when one is present, the missing or
         stale evidence, the recommended action, and the source used for this verdict before any background
-        pages. Background pages are not used for the verdict. Rank them from the web address only
-        (1 public-authority host such as gov, mil or gouv, 2 national hydrographic service, 3 other sources).
+        pages. Background pages are not used for the verdict. Name each page's class from the web address
+        only, in words, not as a number: public authority (a gov, mil or gouv host; this is not the port
+        authority), national hydrographic service, or other source.
         If the action reports incomplete evidence, list exactly
         what is missing and where to add it (the Landfall Desk issue panel form, or description lines);
         do not guess a verdict.
