@@ -2,7 +2,7 @@
 
 Atlassian Forge app for Codegeist 2026, by Association Berry-Mappemonde. It reads the **current Jira issue** and tells you whether the port call (landfall) described on it is ready for human validation: `READY`, `NEEDS_REVIEW`, or `BLOCKED`, with every reason, the missing or stale evidence, and a recommended action.
 
-Category: **Specialized Industries** (maritime and logistics port-call formalities). The only bonus prize targeted is **Best Agents** (`rovo:agent` + `action`). The agent and the MCP tool run the same assessment as the issue panel, on the same issue fields.
+Category: **Specialized Industries** (maritime and logistics port-call formalities). This submission targets three bonus prize tracks: **Best Agents** (`rovo:agent` + `action`), **Atlassian MCP** (`rovo:mcp`), and **Teamwork Graph**. The agent and the MCP tool run the same assessment as the issue panel, on the same issue fields.
 
 ## What it does on a real issue
 
@@ -42,7 +42,7 @@ npm run typecheck
 
 Node.js 22 or newer (`package.json` `engines`, and `app.runtime.name: nodejs22.x` in `manifest.yml`). No Atlassian account, no Forge CLI, and no network beyond `npm install` are required for this path.
 
-`npm test` is `vitest run`. On this tree it reports **106 tests passed, 7 files**. `npm run typecheck` is `tsc --noEmit` and exits 0. `npm run test:watch` is the same suite under `vitest` (watch mode). There is no other npm script.
+`npm test` is `vitest run`. On this tree it reports **109 tests passed, 8 files**. `npm run typecheck` is `tsc --noEmit` and exits 0. `npm run test:watch` is the same suite under `vitest` (watch mode). There is no other npm script.
 
 The tests run the PICO vectors, the parsing of fields, description and property, the assessment of arbitrary inputs (including 300 pseudo-random ones checked against the PICO evaluator), port citation ranking, the verdict source, the panel and the Rovo action against a fake Jira client, the subtask and seed flows, and the manifest.
 
@@ -132,6 +132,37 @@ This repository does not record a Teamwork Graph preview date. The call site is 
 - **Technological Implementation**: the panel, the agent and the MCP tool read the live Jira issue through the official REST API as the invoking user, parse it (issue property, labelled fields, Atlassian Document Format description), and run one deterministic evaluator. There is no hard-coded demo path: Ajaccio and Marigot are prefilled examples of the same inputs.
 - **Best Agents**: a `rovo:agent` whose single `action` reads the user's current issue (or a named one), explains each reason, says what is missing, and refuses to guess on incomplete evidence. The action ignores any date from the model, because the clock is server-side ([Rovo agent](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-agent/), [Rovo action](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-action/)).
 - **Specialized Industries**: a readiness check before a decision (missing or stale evidence, gap, zone) on maritime port-call requests.
+
+## Codegeist 2026 Submission Tracks
+
+This submission targets three tracks, as documented in the repository:
+
+### 1. Best Agents (primary bonus prize)
+
+- **Module**: `rovo:agent` key `landfall-desk-agent` (`modules.rovo:agent` in manifest.yml)
+- **Action**: `action` key `assess-landfall`, function `assess-landfall-fn` (`modules.action` in manifest.yml)
+- **Behaviour**: The agent calls the read-only `assess-landfall` action on the user's current issue (or a named issue key). It reports the verdict, assessment clock, every reason, the gap, missing or stale evidence, the recommended action, the source used for the verdict, and then the background pages with their class in words (public authority, hydrographic service, other source). A public-authority host is not the port authority. It never invents coordinates, dates, distances, zones, record IDs, or sources. It does not create or edit Jira issues.
+- **Conversation starters** (`conversationStarters` of `landfall-desk-agent` in manifest.yml): "Is the landfall on this issue ready for validation?", "Why is this landfall blocked?", "Assess the landfall on issue LAND-12".
+- **Follow-up prompt** (`followUpPrompt` of `landfall-desk-agent` in manifest.yml): suggests at most two short follow-ups drawn only from the verdict just given (explanation of a reason code, or what to add to improve the verdict). Never suggests creating or editing Jira issues.
+
+### 2. Atlassian MCP (Model Context Protocol)
+
+- **Module**: `rovo:mcp` key `landfall-desk-mcp` (`modules.rovo:mcp` in manifest.yml)
+- **Tool**: `assess-landfall` exposed as an MCP tool for custom agents in Rovo Studio (Preview)
+- **Inputs**: optional `issueKey` (string) and optional `caseId` (string: `ajaccio` or `marigot`)
+- **Behaviour**: Same read-only assessment as the agent. Falls back to `context.jira.issueKey` when `issueKey` is omitted (`runAssessment` in src/rovo.ts). A `caseId` call evaluates the built-in example at the bundle clock without calling Jira or Teamwork Graph.
+- **Manifest note**: Marked with the Preview comment above `rovo:mcp` in manifest.yml. Atlassian documents external clients separately ([Rovo MCP](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-mcp/)).
+
+### 3. Teamwork Graph
+
+- **Scopes**: `read:graph:issue:jira` and `read:graph:issue-comment:jira` (`permissions.scopes` in manifest.yml)
+- **Curated query**: `jiraWorkItemComments(id: $id, first: 25)` (src/graph.ts, `ISSUE_COMMENTS_QUERY`)
+- **Call site**: `api.asUser().requestTeamworkGraph` from the Forge backend (`asUserGraph` in src/graph.ts)
+- **Window**: Last 30 days (panel headings in src/frontend/index.tsx, code comment above the query)
+- **Truncation**: `pageInfo.hasNextPage` sets `truncated`; the panel then says more than the 25 shown exist.
+- **Deleted comments**: Left out of the list (`deleted: true` filtered).
+- **Does not change the verdict**: If the HTTP call is not OK, the body has GraphQL `errors`, the cloud id or issue id is missing, or the lookup is omitted, `loadGraphContext` returns `UNAVAILABLE` and does not throw. A successful body with no `jiraWorkItemComments` connection is `AVAILABLE` with an empty list. In every case the verdict is the issue assessment. The panel states that the verdict does not depend on the graph.
+- **Install caveat**: Atlassian documentation states granting the two graph scopes may require an organization administrator ([Limitations and considerations](https://developer.atlassian.com/platform/teamwork-graph/limitations-and-considerations/)). On 6 December 2026 at 14:55 (America/Toronto), a `forge install` on the demo site `bm-landfall-desk.atlassian.net` accepted those scopes without an organization administrator (see the install caveat in the Scopes section).
 
 ### Docs followed
 
