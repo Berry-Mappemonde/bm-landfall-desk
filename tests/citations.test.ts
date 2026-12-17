@@ -265,13 +265,23 @@ describe("the issue panel renders both", () => {
     expect(ui).toContain("assessment.verdictSource.url");
     expect(ui).toContain("assessment.citations.map((citation) => (");
     expect(ui).toContain("<Link key={citation.url} href={citation.url}>");
-    expect(ui).toContain("{`${citation.rank}. ${citation.title}`}");
     expect(ui).toContain("response.verdictCreated");
     expect(ui).toContain("response.verificationCreated");
     expect(ui).toContain("{assessment.sensor.badge ? (");
     expect(ui).toContain("<Lozenge appearance=\"moved\" isBold>");
     expect(ui).toContain("{assessment.sensor.badge}");
     expect(ui).toContain("Create the human verification subtask");
+  });
+});
+
+describe("the panel shows the rank class in words", () => {
+  it("prefixes each background page with its class, not a list number", () => {
+    const ui = readFileSync("src/frontend/index.tsx", "utf8");
+    expect(ui).toContain("{`${AUTHORITY_LABEL[citation.authority]} · ${citation.title}`}");
+    expect(ui).not.toContain("${citation.rank}.");
+    expect(ui).toContain('public_authority: "Public authority"');
+    expect(ui).toContain('hydrographic_service: "Hydrographic service"');
+    expect(ui).toContain('other: "Other source"');
   });
 });
 

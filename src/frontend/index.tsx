@@ -20,10 +20,17 @@ import ForgeReconciler, {
   useProductContext,
 } from "@forge/react";
 import { invoke } from "@forge/bridge";
-import type { Assessment, Verdict } from "../domain/types";
+import type { Assessment, CitationAuthority, Verdict } from "../domain/types";
 import type { PanelState } from "../panel";
 
 type FormValues = Record<string, string>;
+
+/** The rank class in words, so a rank is not read as a list number. */
+const AUTHORITY_LABEL: Record<CitationAuthority, string> = {
+  public_authority: "Public authority",
+  hydrographic_service: "Hydrographic service",
+  other: "Other source",
+};
 
 interface SaveResponse {
   ok: boolean;
@@ -264,11 +271,11 @@ const AssessmentCard = (props: {
       {assessment.citations.length ? (
         <Stack space="space.100">
           <Text>
-            Background pages (not used for this verdict). Ranked from the web address only: 1 public-authority host (gov, mil, gouv), 2 national hydrographic service, 3 other sources.
+            Background pages (not used for this verdict). Sorted from the web address only: public-authority host (gov, mil, gouv), then national hydrographic service, then other sources.
           </Text>
           {assessment.citations.map((citation) => (
             <Link key={citation.url} href={citation.url}>
-              {`${citation.rank}. ${citation.title}`}
+              {`${AUTHORITY_LABEL[citation.authority]} · ${citation.title}`}
             </Link>
           ))}
         </Stack>
