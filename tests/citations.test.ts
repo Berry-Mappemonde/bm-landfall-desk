@@ -262,3 +262,41 @@ describe("src/domain stays copyable", () => {
     }
   });
 });
+
+describe("one validated URL form on every output path", () => {
+  const fields = {
+    stop_lat: "41.9192",
+    stop_lon: "8.7386",
+    stop_zone_mrgid: "5677",
+    record_lat: "41.9263991",
+    record_lon: "8.7376029",
+    record_zone_mrgid: "5677",
+    record_extracted_at: "2026-08-26T11:14:21Z",
+    record_validated: "yes",
+  };
+
+  it("does not show the same page as verdict source and background under two spellings", () => {
+    const parsed = parseEvidence({
+      ...fields,
+      record_url: "https://EXAMPLE.org:443/port",
+      citation_urls: "https://example.org/port | Background copy",
+    });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const assessment = assessEvidence(parsed.evidence, NOW, { id: "x" });
+    expect(assessment.verdictSource?.url).toBe("https://example.org/port");
+    expect(assessment.citations.map((citation) => citation.url)).not.toContain("https://example.org/port");
+    expect(assessment.sources[1].url).toBe("https://example.org/port");
+  });
+
+  it("keeps the record details but drops a record URL with credentials everywhere", () => {
+    const parsed = parseEvidence({ ...fields, record_url: "https://reader@example.org/port" });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const assessment = assessEvidence(parsed.evidence, NOW, { id: "x" });
+    expect(assessment.verdictSource).toBeNull();
+    expect(assessment.sources[1]).not.toHaveProperty("url");
+    expect(assessment.sources[1].detail).toContain("extracted_at");
+    expect(JSON.stringify(assessment)).not.toContain("reader@");
+  });
+});
