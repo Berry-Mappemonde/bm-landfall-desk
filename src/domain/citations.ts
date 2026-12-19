@@ -130,6 +130,24 @@ function isGovernmentHost(host: string): boolean {
   return /(?:^|\.)(?:gov|gouv|gob)(?:\.[a-z]{2})?$/.test(host) || underHost(host, "gouv.qc.ca");
 }
 
+/**
+ * The one validated, normalized form of a citation URL (`URL.href`), or ""
+ * when the URL is not a page we can cite. Every output path uses this form,
+ * so the same page cannot appear twice under two spellings, and a URL with
+ * credentials never reaches the output.
+ */
+export function normalizedCitationUrl(url: string): string {
+  const trimmed = url.trim();
+  if (!publisherHost(trimmed)) {
+    return "";
+  }
+  try {
+    return new URL(trimmed).href;
+  } catch {
+    return "";
+  }
+}
+
 export function citationAuthority(url: string): CitationAuthority | undefined {
   const host = publisherHost(url);
   if (!host) {
@@ -173,8 +191,8 @@ export function rankPortCitations(pages: readonly CitationInput[]): PortCitation
   const seen = new Set<string>();
   const ranked: PortCitation[] = [];
   for (const page of pages) {
-    const url = page.url.trim();
-    if (seen.has(url)) {
+    const url = normalizedCitationUrl(page.url);
+    if (!url || seen.has(url)) {
       continue;
     }
     const authority = citationAuthority(url);

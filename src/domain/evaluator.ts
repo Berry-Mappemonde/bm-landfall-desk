@@ -1,5 +1,5 @@
 import catalogue from "../data/landfall_cases.json";
-import { citationAuthority, publisherHost, rankPortCitations } from "./citations";
+import { normalizedCitationUrl, publisherHost, rankPortCitations } from "./citations";
 import { evidenceFromCase } from "./evidence";
 import type {
   Assessment,
@@ -286,8 +286,8 @@ function recommendedAction(verdict: Verdict, reasons: ReasonCode[]): string {
 /** The record URL, when it is a page we can cite. It is not mixed into the background list. */
 function verdictSourceOf(evidence: LandfallEvidence): VerdictSource | null {
   const record = evidence.record;
-  const url = record?.url?.trim() ?? "";
-  if (!record || !url || !citationAuthority(url)) {
+  const url = normalizedCitationUrl(record?.url ?? "");
+  if (!record || !url) {
     return null;
   }
   const title = record.name.trim();
@@ -298,7 +298,7 @@ function verdictSourceOf(evidence: LandfallEvidence): VerdictSource | null {
 /** Background pages only. The verdict source is omitted so it is not shown twice. */
 function backgroundPages(evidence: LandfallEvidence): Array<{ url: string; title?: string }> {
   const source = verdictSourceOf(evidence)?.url;
-  return (evidence.citations ?? []).filter((page) => page.url.trim() !== source);
+  return (evidence.citations ?? []).filter((page) => normalizedCitationUrl(page.url) !== source);
 }
 
 /** Sources of evidence read from a Jira issue: the entered values, with the record URL when one was given. */
@@ -315,7 +315,7 @@ function evidenceSources(evidence: LandfallEvidence): AssessmentSource[] {
     sources.push({
       id: record.id,
       title: `${record.name} (official record)`,
-      ...(record.url ? { url: record.url } : {}),
+      ...(normalizedCitationUrl(record.url ?? "") ? { url: normalizedCitationUrl(record.url ?? "") } : {}),
       detail: `id ${record.id}; lat ${record.lat}, lon ${record.lon}; extracted_at ${record.extractedAt}; validated ${record.validated}; zone ${zoneLabel(record.mrgid, record.zoneName)}`,
     });
   }
