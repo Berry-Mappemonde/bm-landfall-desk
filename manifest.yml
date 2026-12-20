@@ -121,6 +121,21 @@ modules:
       handler: review-rovo.handler
     - key: seed-demo-issues
       handler: seed.run
+    - key: landfall-webtrigger-fn
+      handler: webtrigger.handler
+  # Dynamic web trigger: Forge returns the handler statusCode, headers and
+  # body, including the Landfall Desk verdict JSON. Incoming calls are
+  # authenticated in the handler with LANDFALL_WEBHOOK_SECRET. Web triggers
+  # have no user identity. Switching this module from static to dynamic is a
+  # major Forge app version update and is for development only.
+  # Declared after `function` so this module does not overlap other
+  # insertions immediately before that list.
+  webtrigger:
+    - key: landfall-desk-webhook
+      function: landfall-webtrigger-fn
+      urlFormat: v2
+      response:
+        type: dynamic
 
 resources:
   - key: main
