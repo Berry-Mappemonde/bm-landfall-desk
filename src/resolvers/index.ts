@@ -3,6 +3,7 @@ import { createRecommendedSubtask } from "../actions";
 import { asUserGraph } from "../graph";
 import { asUserClient } from "../jira";
 import { loadPanel, refreshConditions, savePanel } from "../panel";
+import { prepareTolokaBatch, recordGoldDecision, saveSampleReview } from "../review-assessment";
 
 const resolver = new Resolver();
 
@@ -37,7 +38,7 @@ function graphLookup(issue: { id: string; cloudId?: string }) {
 
 resolver.define("loadPanel", async (request) => {
   const issue = currentIssue(request.context);
-  return loadPanel(asUserClient(), issue.ref, new Date(), graphLookup(issue), {});
+  return loadPanel(asUserClient(), issue.ref, new Date(), graphLookup(issue), {}, {});
 });
 
 resolver.define("refreshConditions", async (request) => {
@@ -50,7 +51,7 @@ resolver.define("saveEvidence", async (request) => {
   const raw = (request.payload as { values?: unknown } | undefined)?.values;
   const values = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   try {
-    return await savePanel(asUserClient(), issue.ref, values, new Date(), graphLookup(issue), {});
+    return await savePanel(asUserClient(), issue.ref, values, new Date(), graphLookup(issue), {}, {});
   } catch (error) {
     const message = error instanceof Error ? error.message : "The evidence could not be saved.";
     return { ok: false as const, problems: [message] };
@@ -66,6 +67,32 @@ resolver.define("createSubtask", async (request) => {
     const message = error instanceof Error ? error.message : "Subtask creation failed.";
     return { ok: false as const, error: message };
   }
+});
+
+async function refreshedPanel(issue: { id: string; ref: string; cloudId?: string }) {
+  return loadPanel(asUserClient(), issue.ref, new Date(), graphLookup(issue), {}, {});
+}
+
+resolver.define("saveSampleReview", async (request) => {
+  const issue = currentIssue(request.context);
+  await saveSampleReview(asUserClient(), issue.ref);
+  return refreshedPanel(issue);
+});
+
+resolver.define("prepareTolokaBatch", async (request) => {
+  const issue = currentIssue(request.context);
+  await prepareTolokaBatch(asUserClient(), issue.ref);
+  return refreshedPanel(issue);
+});
+
+resolver.define("recordGoldDecision", async (request) => {
+  const issue = currentIssue(request.context);
+  const decision = (request.payload as { decision?: unknown } | undefined)?.decision;
+  if (decision !== "confirmed" && decision !== "rejected") {
+    throw new Error("Gold decision must be confirmed or rejected.");
+  }
+  await recordGoldDecision(asUserClient(), issue.ref, decision);
+  return refreshedPanel(issue);
 });
 
 export const handler = resolver.getDefinitions();

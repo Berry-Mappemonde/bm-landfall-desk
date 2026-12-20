@@ -145,6 +145,20 @@ const App = () => {
     }
   }
 
+  async function onReviewAction(name: string, payload?: Record<string, unknown>): Promise<void> {
+    setSaving(true);
+    setNotice(null);
+    try {
+      const response = (await invoke(name, payload ?? {})) as PanelState;
+      setPanel(response);
+      setSeed((current) => ({ key: current.key + 1, values: fieldsOf(response) }));
+    } catch {
+      setNotice("The Blue Intelligence review action could not be completed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const result = panel?.result;
 
   return (
@@ -196,6 +210,16 @@ const App = () => {
           </Inline>
           <Text>Uses the saved stop. Unsaved edits stay in the form.</Text>
         </Stack>
+      ) : null}
+
+      {panel ? (
+        <ReviewCard
+          panel={panel}
+          saving={saving}
+          onSample={() => onReviewAction("saveSampleReview")}
+          onPrepareToloka={() => onReviewAction("prepareTolokaBatch")}
+          onGold={(decision) => onReviewAction("recordGoldDecision", { decision })}
+        />
       ) : null}
 
       {panel ? <GraphContextCard graph={panel.graph} /> : null}
@@ -359,6 +383,98 @@ const AssessmentCard = (props: {
           {props.pendingSubtask ? "Creating…" : "Create the recommended subtask"}
         </Button>
       ) : null}
+    </Stack>
+  );
+};
+
+const ReviewCard = (props: {
+  panel: PanelState;
+  saving: boolean;
+  onSample: () => Promise<void>;
+  onPrepareToloka: () => Promise<void>;
+  onGold: (decision: "confirmed" | "rejected") => Promise<void>;
+}) => {
+  const { review, blueIntelligence } = props.panel;
+  return (
+    <Stack space="space.100">
+      <Heading size="small">Blue Intelligence review</Heading>
+      {review.status === "NOT_PRESENT" ? (
+        <Stack space="space.100">
+          <Text>
+            No doubtful-port review is saved on this issue yet. Load the labelled sample to see the
+            Rovo-first, Toloka and Gold loop without private data.
+          </Text>
+          <Button isDisabled={props.saving} onClick={() => props.onSample()}>
+            Load sample Blue Intelligence review
+          </Button>
+        </Stack>
+      ) : null}
+      {review.status === "INCOMPLETE" ? (
+        <SectionMessage appearance="warning" title="Blue Intelligence review incomplete">
+          {review.problems.map((problem) => (
+            <Text key={problem}>{problem}</Text>
+          ))}
+        </SectionMessage>
+      ) : null}
+      {review.status === "ERROR" ? (
+        <SectionMessage appearance="error" title="Blue Intelligence review unavailable">
+          <Text>{review.error}</Text>
+        </SectionMessage>
+      ) : null}
+      {review.status === "ASSESSED" ? (
+        <Stack space="space.100">
+          <Inline space="space.100">
+            <Text>{review.review.port.name}</Text>
+            <Lozenge appearance="inprogress" isBold>{review.route}</Lozenge>
+            {review.review.sample ? <Lozenge appearance="moved" isBold>Sample data</Lozenge> : null}
+          </Inline>
+          <Text>
+            Tier {review.review.tier}. Blue Intelligence: {review.review.biVerdict}.
+            {review.review.rovo ? ` Rovo first: ${review.review.rovo.verdict}.` : " Rovo has not read this case yet."}
+            {` Agreement: ${review.agreement === null ? "not proven" : review.agreement ? "yes" : "no"}.`}
+          </Text>
+          {review.review.doubtReasons.map((reason) => (
+            <Text key={reason}>Doubt: {reason}</Text>
+          ))}
+          {review.review.evidence.map((item) => (
+            <Text key={item.title}>{item.title}: {item.excerpt}</Text>
+          ))}
+          {review.review.rovo ? <Text>Rovo rationale: {review.review.rovo.rationale}</Text> : null}
+          <Text>Toloka: {review.tolokaStatusLabel}. No campaign is launched and no money is spent by this app.</Text>
+          <Text>Gold: {review.review.gold.decision}. Gold is a human decision; Rovo and Toloka never goldify.</Text>
+          <Text>{review.recommendedAction}</Text>
+          <Inline space="space.100">
+            <Button isDisabled={props.saving} onClick={() => props.onPrepareToloka()}>
+              Prepare Toloka batch (export, no spend)
+            </Button>
+            {review.review.gold.decision === "pending" ? (
+              <Button isDisabled={props.saving} onClick={() => props.onGold("confirmed")}>
+                Confirm Gold
+              </Button>
+            ) : null}
+            {review.review.gold.decision === "pending" ? (
+              <Button isDisabled={props.saving} onClick={() => props.onGold("rejected")}>
+                Reject Gold
+              </Button>
+            ) : null}
+          </Inline>
+        </Stack>
+      ) : null}
+      {blueIntelligence.status === "AVAILABLE" ? (
+        <Stack space="space.100">
+          <Text>{blueIntelligence.detail}</Text>
+          {blueIntelligence.nearbyPorts.map((port) => (
+            <Text key={`${port.name}-${port.lat}-${port.lon}`}>
+              Nearby port of entry: {port.name}
+              {port.distanceKm !== undefined ? `, ${port.distanceKm} km` : ""}
+              {port.countryIso2 ? `, ${port.countryIso2}` : ""}
+            </Text>
+          ))}
+          {blueIntelligence.attribution ? <Text>{blueIntelligence.attribution}</Text> : null}
+        </Stack>
+      ) : (
+        <Text>{blueIntelligence.reason}</Text>
+      )}
     </Stack>
   );
 };
