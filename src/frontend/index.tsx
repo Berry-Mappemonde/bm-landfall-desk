@@ -52,6 +52,7 @@ const App = () => {
   const [error, setError] = useState<string | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [pendingSubtask, setPendingSubtask] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   // The form is re-created (new key) whenever its starting values change: after a load or an example.
@@ -78,6 +79,33 @@ const App = () => {
       cancelled = true;
     };
   }, []);
+
+  async function onRefresh(): Promise<void> {
+    if (saving || refreshing || panel?.result.status !== "ASSESSED") return;
+    const { issue, fields } = panel.result;
+    setRefreshing(true);
+    try {
+      const response = await invoke<PanelState["liveConditions"]>("refreshConditions", {
+        issueId: issue.id,
+        lat: fields.stop_lat,
+        lon: fields.stop_lon,
+      });
+      if (!("status" in response)) throw new Error("Missing conditions");
+      // Never overwrite a newer assessment or remount the draft evidence form.
+      setPanel((current) => current === panel ? { ...panel, liveConditions: response } : current);
+    } catch {
+      setPanel((current) => current === panel ? {
+        ...panel,
+        liveConditions: {
+          status: "UNAVAILABLE",
+          source: panel.liveConditions.source,
+          reason: "Could not refresh conditions for the saved stop. Try again.",
+        },
+      } : current);
+    } finally {
+      setRefreshing(false);
+    }
+  }
 
   async function onSave(values: FormValues): Promise<void> {
     setSaving(true);
@@ -157,7 +185,18 @@ const App = () => {
         />
       ) : null}
 
-      {panel ? <LiveConditionsCard live={panel.liveConditions} /> : null}
+      {panel && result?.status === "ASSESSED" ? (
+        <Stack space="space.100">
+          <LiveConditionsCard live={panel.liveConditions} />
+          <Inline space="space.100">
+            <Button isDisabled={saving || refreshing} onClick={onRefresh}>
+              {refreshing ? "Checking saved stop…" : panel.liveConditions.status === "AVAILABLE"
+                ? "Refresh conditions" : "Retry conditions"}
+            </Button>
+          </Inline>
+          <Text>Uses the saved stop. Unsaved edits stay in the form.</Text>
+        </Stack>
+      ) : null}
 
       {panel ? <GraphContextCard graph={panel.graph} /> : null}
 
@@ -335,11 +374,15 @@ const LiveConditionsCard = (props: { live: PanelState["liveConditions"] }) => {
   }
   return (
     <Stack space="space.100">
-      <Heading size="small">Live conditions ({live.source})</Heading>
+      <Heading size="small">Weather model ({live.source})</Heading>
+      <Text>
+        Forecast for {live.observedAt}. It was {live.ageMinutesAtCheck} min old when checked
+        at {live.checkedAt}.
+      </Text>
       <Text>
         Wind {live.windSpeedKmh} km/h from {live.windDirectionDeg}°, gusts {live.windGustsKmh}{" "}
-        km/h, {live.temperatureC} °C at {live.observedAt} (stop rounded to {live.latitude},{" "}
-        {live.longitude}). Context only: the landfall verdict does not depend on live conditions.
+        km/h, {live.temperatureC} °C (stop rounded to {live.latitude}, {live.longitude}).
+        This forecast does not affect the landfall verdict.
       </Text>
     </Stack>
   );

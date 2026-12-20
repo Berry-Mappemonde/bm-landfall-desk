@@ -1,4 +1,5 @@
 import { fetch as forgeFetch } from "@forge/api";
+import { readingTimeMs } from "./domain/reading-time";
 
 /**
  * Live conditions at the route stop, from the public Open-Meteo forecast API
@@ -27,6 +28,8 @@ export type LiveConditions =
       longitude: number;
       /** Instant the feed reports for, ISO UTC. */
       observedAt: string;
+      checkedAt: string;
+      ageMinutesAtCheck: number;
       temperatureC: number;
       windSpeedKmh: number;
       windDirectionDeg: number;
@@ -44,6 +47,8 @@ export type LiveFetch = (
 export interface LiveConditionsDeps {
   fetchFn?: LiveFetch;
   timeoutMs?: number;
+  /** Wall clock at receipt, independent of the verdict's assessment date. */
+  now?: () => Date;
 }
 
 const UNAVAILABLE = (reason: string): LiveConditions => ({
@@ -82,8 +87,21 @@ export async function loadLiveConditions(
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const response = await Promise.race([
-      fetchFn(liveConditionsUrl(latitude, longitude), { method: "GET", signal: controller.signal }),
+    // The response may deliver headers and then stall. Keep the body inside
+    // the same deadline even if the transport ignores AbortSignal.
+    const read = async (): Promise<LiveConditions> => {
+      const response = await fetchFn(liveConditionsUrl(latitude, longitude), {
+        method: "GET",
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        return UNAVAILABLE(`Live conditions are unavailable: ${LIVE_CONDITIONS_SOURCE} answered ${response.status}.`);
+      }
+      const body = await response.json();
+      return parseLiveConditions(body, latitude, longitude, deps.now?.() ?? new Date());
+    };
+    return await Promise.race([
+      read(),
       new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => {
           controller.abort();
@@ -91,12 +109,8 @@ export async function loadLiveConditions(
         }, timeoutMs);
       }),
     ]);
-    if (!response.ok) {
-      return UNAVAILABLE(`Live conditions are unavailable: ${LIVE_CONDITIONS_SOURCE} answered ${response.status}.`);
-    }
-    return parseLiveConditions(await response.json(), latitude, longitude);
-  } catch (error) {
-    const timedOut = error instanceof Error && error.message === "timeout";
+  } catch {
+    const timedOut = controller.signal.aborted;
     return UNAVAILABLE(
       timedOut
         ? `Live conditions are unavailable: ${LIVE_CONDITIONS_SOURCE} did not answer within ${timeoutMs} ms.`
@@ -120,6 +134,7 @@ export function parseLiveConditions(
   body: unknown,
   latitude: number,
   longitude: number,
+  now: Date = new Date(),
 ): LiveConditions {
   const current =
     body && typeof body === "object" ? (body as { current?: unknown }).current : undefined;
@@ -136,27 +151,37 @@ export function parseLiveConditions(
   const observedAt = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(time)
     ? `${time.length === 16 ? `${time}:00` : time}Z`
     : time;
+  const observedMs = readingTimeMs(observedAt);
   if (
     temperatureC === undefined ||
     windSpeedKmh === undefined ||
     windDirectionDeg === undefined ||
     windGustsKmh === undefined ||
-    !Number.isFinite(Date.parse(observedAt))
+    !Number.isFinite(observedMs) ||
+    !Number.isFinite(now.getTime())
   ) {
     return UNAVAILABLE(`Live conditions are unavailable: the ${LIVE_CONDITIONS_SOURCE} current block is incomplete or out of range.`);
   }
+  if (observedMs > now.getTime()) {
+    return UNAVAILABLE("The forecast time is ahead of the server clock. Try again later.");
+  }
+  const checkedAt = now.toISOString();
+  const ageMinutesAtCheck = Math.floor((now.getTime() - observedMs) / 60_000);
   return {
     status: "AVAILABLE",
     source: LIVE_CONDITIONS_SOURCE,
     latitude,
     longitude,
     observedAt,
+    checkedAt,
+    ageMinutesAtCheck,
     temperatureC,
     windSpeedKmh,
     windDirectionDeg,
     windGustsKmh,
     detail:
-      `Live conditions at ${latitude}, ${longitude} from ${LIVE_CONDITIONS_SOURCE} at ${observedAt}: ` +
+      `${LIVE_CONDITIONS_SOURCE} model forecast at ${latitude}, ${longitude} for ${observedAt} ` +
+      `(${ageMinutesAtCheck} min old when checked at ${checkedAt}): ` +
       `wind ${windSpeedKmh} km/h from ${windDirectionDeg}°, gusts ${windGustsKmh} km/h, ` +
       `${temperatureC} °C. Context only: the landfall verdict does not depend on live conditions.`,
   };

@@ -59,6 +59,30 @@ export type SavePanelResult =
   | { ok: true; panel: PanelState }
   | { ok: false; problems: string[] };
 
+/** Re-read the issue as the viewer. Never send browser-supplied coordinates
+ * to the provider or attach a different stop's weather to the open panel. */
+export async function refreshConditions(
+  client: JiraClient,
+  issueRef: string,
+  expected: { issueId?: unknown; lat?: unknown; lon?: unknown },
+  liveDeps: LiveConditionsDeps,
+): Promise<LiveConditions> {
+  const result = await assessIssue(client, issueRef, new Date());
+  if (
+    result.status !== "ASSESSED" ||
+    result.issue.id !== expected.issueId ||
+    result.fields.stop_lat !== expected.lat ||
+    result.fields.stop_lon !== expected.lon
+  ) {
+    return {
+      status: "UNAVAILABLE",
+      source: LIVE_CONDITIONS_SOURCE,
+      reason: "The saved stop changed or could not be verified. Reload the issue before retrying.",
+    };
+  }
+  return liveFor(result, liveDeps);
+}
+
 /** Validates and stores the form values on the issue, then returns the refreshed panel. */
 export async function savePanel(
   client: JiraClient,

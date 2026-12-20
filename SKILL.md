@@ -191,7 +191,7 @@ The first source that provides a field wins. The panel reports a count per origi
 ## Limits
 
 - **Read-only**: no Jira writes, no property writes, no subtask creation.
-- **One external call**: live wind/temperature at the stop from the public Open-Meteo forecast API (no key, single egress host `api.open-meteo.com` in `manifest.yml`, stop coordinates rounded to 2 decimals, 2.5 s timeout). It is context only (`liveConditions` beside the assessment): an absent, slow or malformed feed is `UNAVAILABLE` and the verdict is identical either way. Citation URLs are never fetched. Built-in examples request no live conditions (pinned clock).
+- **One external call**: live wind/temperature at the stop from the public Open-Meteo forecast API (no key, single egress host `api.open-meteo.com` in `manifest.yml`, stop coordinates rounded to 2 decimals, 2.5 s timeout). It is context only (`liveConditions` beside the assessment; when available it also carries `observedAt`, `checkedAt` and `ageMinutesAtCheck`, so consumers can see how old the model forecast was when checked): an absent, slow or malformed feed is `UNAVAILABLE` and the verdict is identical either way. Citation URLs are never fetched. Built-in examples request no live conditions (pinned clock).
 - **No date input**: assessment clock is the server's current UTC day (`new Date()`).
 - **Teamwork Graph optional**: calls `jiraWorkItemComments` curated query as the current user; `UNAVAILABLE` or missing scopes leave the verdict unchanged.
 - **Forge runtime**: Node.js 22 (`nodejs22.x`).
@@ -245,7 +245,7 @@ Exposed to custom agents in Rovo Studio.
 
 ```bash
 npm ci
-npm test          # vitest run — 137 tests passed, 11 files
+npm test          # vitest run — 142 tests passed, 11 files
 npm run typecheck # tsc --noEmit — exits 0
 ```
 
