@@ -1,4 +1,5 @@
 import { kvs } from "@forge/kvs";
+import { MUTED_SENSOR_BADGE } from "./domain/sensor";
 import { assessIssue } from "./issue-assessment";
 import {
   adf,
@@ -33,10 +34,57 @@ export interface SubtaskDeps {
   now?: () => Date;
 }
 
+interface StoredSubtask {
+  parentIssueId: string;
+  projectKey: string;
+  subtaskTypeId: string;
+  idempotencyKey: string;
+  summary: string;
+  labels: string[];
+  description: string;
+  verdict: string;
+}
+
+async function ensureSubtask(
+  client: JiraClient,
+  store: NonNullable<SubtaskDeps["store"]>,
+  spec: StoredSubtask,
+): Promise<{ created: boolean; record: SubtaskRecord }> {
+  const existing = await store.get(spec.idempotencyKey);
+  if (existing) {
+    return { created: false, record: existing };
+  }
+  const created = (await jira(client, "/rest/api/3/issue", {
+    method: "POST",
+    body: {
+      fields: {
+        project: { key: spec.projectKey },
+        parent: { id: spec.parentIssueId },
+        issuetype: { id: spec.subtaskTypeId },
+        summary: spec.summary,
+        labels: spec.labels,
+        description: adf(spec.description),
+      },
+    },
+  })) as { id: string; key: string };
+  const record: SubtaskRecord = {
+    parentIssueId: spec.parentIssueId,
+    issueId: created.id,
+    issueKey: created.key,
+    verdict: spec.verdict,
+    idempotencyKey: spec.idempotencyKey,
+  };
+  await store.set(spec.idempotencyKey, record);
+  return { created: true, record };
+}
+
 /**
  * Creates the recommended follow-up subtask for the issue the panel is open on.
  * The verdict is recomputed here from the issue, as the current user; nothing is taken from the browser.
- * One subtask per parent issue and verdict, keyed in Forge KVS. A READY verdict has nothing to follow up.
+ * One verdict subtask per parent issue and verdict, keyed in Forge KVS.
+ * A READY verdict has nothing to follow up unless the AIS or live position is muted.
+ * A muted AIS or live position also creates one human-verification subtask per parent issue,
+ * including when the verdict is READY. The PICO verdict is not changed.
  */
 export async function createRecommendedSubtask(
   input: { parentIssueId: string },
@@ -57,16 +105,9 @@ export async function createRecommendedSubtask(
     throw new Error("The landfall evidence on this issue is incomplete. Complete it before creating a subtask.");
   }
   const { assessment, issue } = result;
-  if (assessment.verdict === "READY") {
+  const muted = assessment.sensor.muted;
+  if (assessment.verdict === "READY" && !muted) {
     throw new Error("The verdict is READY. There is nothing to follow up.");
-  }
-
-  const idempotencyKey = `bm.landfall.subtask.${parentIssueId}.${assertLabel(
-    assessment.verdict.toLowerCase().replace(/_/g, "-"),
-  )}`;
-  const existing = await store.get(idempotencyKey);
-  if (existing) {
-    return { created: false, record: existing };
   }
 
   const projectKey = issue.projectKey;
@@ -79,29 +120,41 @@ export async function createRecommendedSubtask(
     throw new Error(`Project ${projectKey} has no sub-task issue type.`);
   }
 
-  const created = (await jira(client, "/rest/api/3/issue", {
-    method: "POST",
-    body: {
-      fields: {
-        project: { key: projectKey },
-        parent: { id: parentIssueId },
-        issuetype: { id: subtaskType.id },
-        summary: `[Landfall ${assessment.verdict}] ${assessment.name}`,
-        labels: ["bm-landfall-subtask", `landfall-${assessment.verdict.toLowerCase().replace(/_/g, "-")}`],
-        description: adf(
-          `${assessment.recommendedAction} Assessment clock ${assessment.assessmentClock}. Verdict ${assessment.verdict}. Parent ${issue.key}.`,
-        ),
-      },
-    },
-  })) as { id: string; key: string };
+  const verdictLabel = assertLabel(assessment.verdict.toLowerCase().replace(/_/g, "-"));
+  let created = false;
+  let record: SubtaskRecord | undefined;
+  if (assessment.verdict !== "READY") {
+    const followUp = await ensureSubtask(client, store, {
+      parentIssueId,
+      projectKey,
+      subtaskTypeId: subtaskType.id,
+      idempotencyKey: `bm.landfall.subtask.${parentIssueId}.${verdictLabel}`,
+      summary: `[Landfall ${assessment.verdict}] ${assessment.name}`,
+      labels: ["bm-landfall-subtask", `landfall-${verdictLabel}`],
+      description: `${assessment.recommendedAction} Assessment clock ${assessment.assessmentClock}. Verdict ${assessment.verdict}. Parent ${issue.key}.`,
+      verdict: assessment.verdict,
+    });
+    created = followUp.created;
+    record = followUp.record;
+  }
 
-  const record: SubtaskRecord = {
-    parentIssueId,
-    issueId: created.id,
-    issueKey: created.key,
-    verdict: assessment.verdict,
-    idempotencyKey,
-  };
-  await store.set(idempotencyKey, record);
-  return { created: true, record };
+  if (muted) {
+    const check = await ensureSubtask(client, store, {
+      parentIssueId,
+      projectKey,
+      subtaskTypeId: subtaskType.id,
+      idempotencyKey: `bm.landfall.subtask.${parentIssueId}.${assertLabel("human-verification")}`,
+      summary: `[Landfall human verification] ${assessment.name}`,
+      labels: ["bm-landfall-subtask", "landfall-human-verification"],
+      description: `${MUTED_SENSOR_BADGE}. The AIS or live position on this issue has no usable live measurement, so a person must verify this landfall. Assessment clock ${assessment.assessmentClock}. Verdict ${assessment.verdict}. Parent ${issue.key}.`,
+      verdict: "HUMAN_VERIFICATION",
+    });
+    created = created || check.created;
+    record = record ?? check.record;
+  }
+
+  if (!record) {
+    throw new Error("The verdict is READY. There is nothing to follow up.");
+  }
+  return { created, record };
 }

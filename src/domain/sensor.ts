@@ -2,25 +2,25 @@ import type { SensorEvidence, SensorStatus } from "./types";
 import { readingTimeMs } from "./reading-time";
 
 /**
- * The local sensor attached to a landfall (for example a harbour tide gauge or
- * weather station feeding NAVIGUIDE). The sensor never changes the verdict:
- * the PICO rules judge the official record only. What the sensor changes is
- * how the verdict may be read. When the sensor is muted — declared muted, or
- * declared live but silent for more than {@link SENSOR_STALE_HOURS} hours —
- * the assessment carries the {@link MUTED_SENSOR_BADGE} badge, in the panel,
- * the Rovo agent and the MCP tool alike, so nobody mistakes a prediction
- * from record evidence for a live-confirmed arrival.
+ * The AIS or live position attached to a landfall. This measurement never
+ * changes the verdict: the PICO rules judge the official record only. What
+ * it changes is how the verdict may be read. When the AIS or live position
+ * is muted — declared muted, or declared live but silent for more than
+ * {@link SENSOR_STALE_HOURS} hours — the assessment carries the
+ * {@link MUTED_SENSOR_BADGE} badge, in the panel, the Rovo agent and the
+ * MCP tool alike, so nobody mistakes a prediction from record evidence for
+ * a live-confirmed arrival.
  */
 
-export const MUTED_SENSOR_BADGE = "Muted Sensor / Prediction Only";
+export const MUTED_SENSOR_BADGE = "Muted AIS or live position / Prediction Only";
 
 /** A sensor declared live with no reading for longer than this counts as muted. */
 export const SENSOR_STALE_HOURS = 24;
 
 export const SENSOR_FIELD_LABELS = {
-  sensor_name: "Sensor name",
-  sensor_state: "Sensor state",
-  sensor_last_reading_at: "Sensor last reading at",
+  sensor_name: "AIS or live position name",
+  sensor_state: "AIS or live position state",
+  sensor_last_reading_at: "AIS or live position last reading at",
 } as const;
 
 const LIVE_WORDS = new Set(["live", "online", "active", "en ligne", "actif"]);
@@ -41,8 +41,8 @@ export function parseSensorState(text: string): "live" | "muted" | undefined {
 /**
  * The sensor status of one assessment, judged against the assessment instant
  * `now` (the server clock; the examples pin it to the bundle clock).
- * No sensor evidence is `unknown` and carries no badge: the badge means a
- * sensor exists and is not speaking, not that none was ever declared.
+ * No AIS or live position is `unknown` and carries no badge: the badge means a
+ * measurement exists and is not speaking, not that none was ever declared.
  */
 export function assessSensor(sensor: SensorEvidence | undefined, now: Date): SensorStatus {
   if (!sensor) {
@@ -55,12 +55,12 @@ export function assessSensor(sensor: SensorEvidence | undefined, now: Date): Sen
       stale: false,
       lastReadingAt: null,
       lastReadingAgeHours: null,
-      detail: "No sensor evidence on this issue; the verdict rests on the record evidence alone.",
+      detail: "No AIS or live position on this issue; the verdict rests on the record evidence alone.",
     };
   }
 
   const name = sensor.name?.trim() ? sensor.name.trim() : null;
-  const label = name ? `Sensor ${name}` : "The sensor";
+  const label = name ? `AIS or live position ${name}` : "The AIS or live position";
   const lastReadingAt = sensor.lastReadingAt ?? null;
   const lastReadingMs = lastReadingAt === null ? null : readingTimeMs(lastReadingAt);
   const rawAgeHours =
@@ -85,11 +85,11 @@ export function assessSensor(sensor: SensorEvidence | undefined, now: Date): Sen
 
   let detail: string;
   if (sensor.state === "muted") {
-    detail = `${label} is muted and ${lastReadingText}. Prediction only: the verdict is computed from the record evidence and is not confirmed by a live sensor reading.`;
+    detail = `${label} is muted and ${lastReadingText}. Prediction only: the verdict is computed from the record evidence and is not confirmed by a live AIS or live position reading.`;
   } else if (unusableReading) {
-    detail = `${label} is declared live but ${lastReadingText}, so its freshness cannot be verified. Prediction only: the verdict is not confirmed by a live sensor reading.`;
+    detail = `${label} is declared live but ${lastReadingText}, so its freshness cannot be verified. Prediction only: the verdict is not confirmed by a live AIS or live position reading.`;
   } else if (stale) {
-    detail = `${label} is declared live but ${lastReadingText}, more than ${SENSOR_STALE_HOURS} hours ago, so it counts as muted. Prediction only: the verdict is computed from the record evidence and is not confirmed by a live sensor reading.`;
+    detail = `${label} is declared live but ${lastReadingText}, more than ${SENSOR_STALE_HOURS} hours ago, so it counts as muted. Prediction only: the verdict is computed from the record evidence and is not confirmed by a live AIS or live position reading.`;
   } else if (lastReadingAt === null) {
     detail = `${label} is declared live but ${lastReadingText}, so its freshness cannot be verified from the issue.`;
   } else {

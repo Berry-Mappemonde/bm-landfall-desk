@@ -39,7 +39,7 @@ export const EVIDENCE_FIELD_KEYS = [
   "record_validated",
   "record_url",
   "citation_urls",
-  // Optional local sensor. Absent means none declared (see sensor.ts).
+  // Optional AIS or live position. Absent means none declared (see sensor.ts).
   "sensor_name",
   "sensor_state",
   "sensor_last_reading_at",

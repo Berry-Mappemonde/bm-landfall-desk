@@ -36,11 +36,12 @@ const MARIGOT = [
   "Record validated: yes",
 ];
 
-function subtaskClient(lines: string[]) {
+function subtaskClient(lines: string[], summary = "Marigot arrival") {
+  let created = 0;
   return fakeJira([
     issueResponse(
       "LAND-20",
-      { summary: "Marigot arrival", project: { key: "LAND" }, description: doc(...lines) },
+      { summary, project: { key: "LAND" }, description: doc(...lines) },
       {},
       "20020",
     ),
@@ -48,8 +49,13 @@ function subtaskClient(lines: string[]) {
       call.path.startsWith("/rest/api/3/issue/createmeta/LAND/issuetypes")
         ? { body: { issueTypes: [{ id: "1", name: "Task", subtask: false }, { id: "2", name: "Sub-task", subtask: true }] } }
         : undefined,
-    (call) =>
-      call.method === "POST" && call.path === "/rest/api/3/issue" ? { status: 201, body: { id: "20021", key: "LAND-21" } } : undefined,
+    (call) => {
+      if (call.method === "POST" && call.path === "/rest/api/3/issue") {
+        created += 1;
+        return { status: 201, body: { id: String(20020 + created), key: `LAND-${20 + created}` } };
+      }
+      return undefined;
+    },
   ]);
 }
 
@@ -98,8 +104,8 @@ describe("createRecommendedSubtask", () => {
     await expect(createRecommendedSubtask({ parentIssueId: "not-an-id" }, { client: subtaskClient([]), store })).rejects.toThrow("numeric");
   });
 
-  it("creates no verification subtask for a READY issue, even with a Sensor reading line", async () => {
-    const readyWithSensorLine = [
+  it("creates one human-verification subtask when the verdict is READY and the AIS or live position is muted", async () => {
+    const readyMuted = [
       "Stop latitude: 41.9192",
       "Stop longitude: 8.7386",
       "Stop zone MRGID: 5677",
@@ -108,10 +114,52 @@ describe("createRecommendedSubtask", () => {
       "Record zone MRGID: 5677",
       "Record extracted at: 2026-08-26T11:14:21Z",
       "Record validated: yes",
-      "Sensor reading: muted",
+      "AIS or live position state: muted",
+    ];
+    const store = new Map<string, SubtaskRecord>();
+    const client = subtaskClient(readyMuted, "Ajaccio arrival");
+    const deps = {
+      client,
+      store: { get: async (key: string) => store.get(key), set: async (key: string, value: SubtaskRecord) => void store.set(key, value) },
+      now: () => NOW,
+    };
+    const created = await createRecommendedSubtask({ parentIssueId: "20020" }, deps);
+    expect(created.created).toBe(true);
+    expect(created.record).toMatchObject({
+      issueKey: "LAND-21",
+      verdict: "HUMAN_VERIFICATION",
+      parentIssueId: "20020",
+      idempotencyKey: "bm.landfall.subtask.20020.human-verification",
+    });
+    const posts = client.calls.filter((call: RecordedCall) => call.method === "POST" && call.path === "/rest/api/3/issue");
+    expect(posts).toHaveLength(1);
+    const fields = (posts[0].body as { fields: { summary: string; labels: string[]; description: unknown } }).fields;
+    expect(fields.summary).toBe("[Landfall human verification] Ajaccio arrival");
+    expect(fields.labels).toContain("landfall-human-verification");
+    expect(adfToText(fields.description)).toContain("Muted AIS or live position / Prediction Only");
+    expect(adfToText(fields.description)).toContain("Verdict READY");
+
+    const again = await createRecommendedSubtask({ parentIssueId: "20020" }, deps);
+    expect(again.created).toBe(false);
+    expect(again.record.issueKey).toBe("LAND-21");
+    expect(client.calls.filter((call: RecordedCall) => call.method === "POST" && call.path === "/rest/api/3/issue")).toHaveLength(1);
+  });
+
+  it("still refuses a READY issue whose AIS or live position is live", async () => {
+    const readyLive = [
+      "Stop latitude: 41.9192",
+      "Stop longitude: 8.7386",
+      "Stop zone MRGID: 5677",
+      "Record latitude: 41.9263991",
+      "Record longitude: 8.7376029",
+      "Record zone MRGID: 5677",
+      "Record extracted at: 2026-08-26T11:14:21Z",
+      "Record validated: yes",
+      "AIS or live position state: live",
+      "AIS or live position last reading at: 2026-12-05T22:00:00Z",
     ];
     const store = { get: async () => undefined, set: async () => undefined };
-    const client = subtaskClient(readyWithSensorLine);
+    const client = subtaskClient(readyLive, "Ajaccio arrival");
     await expect(createRecommendedSubtask({ parentIssueId: "20020" }, { client, store, now: () => NOW })).rejects.toThrow("READY");
     expect(client.calls.filter((call: RecordedCall) => call.method === "POST")).toHaveLength(0);
   });
@@ -131,6 +179,30 @@ describe("createRecommendedSubtask", () => {
     expect(created.record.idempotencyKey).toBe("bm.landfall.subtask.20020.blocked");
     expect([...store.keys()]).toEqual(["bm.landfall.subtask.20020.blocked"]);
     expect(client.calls.filter((call: RecordedCall) => call.method === "POST")).toHaveLength(1);
+  });
+
+  it("creates the verdict subtask and the human-verification subtask when a BLOCKED issue has a muted AIS or live position", async () => {
+    const store = new Map<string, SubtaskRecord>();
+    const client = subtaskClient([...MARIGOT, "Sensor reading: muted"]);
+    const deps = {
+      client,
+      store: { get: async (key: string) => store.get(key), set: async (key: string, value: SubtaskRecord) => void store.set(key, value) },
+      now: () => NOW,
+    };
+    const created = await createRecommendedSubtask({ parentIssueId: "20020" }, deps);
+    expect(created.created).toBe(true);
+    expect(created.record.idempotencyKey).toBe("bm.landfall.subtask.20020.blocked");
+    expect([...store.keys()].sort()).toEqual([
+      "bm.landfall.subtask.20020.blocked",
+      "bm.landfall.subtask.20020.human-verification",
+    ]);
+    const posts = client.calls.filter((call: RecordedCall) => call.method === "POST" && call.path === "/rest/api/3/issue");
+    expect(posts).toHaveLength(2);
+    expect((posts[1].body as { fields: { summary: string } }).fields.summary).toBe("[Landfall human verification] Marigot arrival");
+
+    const again = await createRecommendedSubtask({ parentIssueId: "20020" }, deps);
+    expect(again.created).toBe(false);
+    expect(client.calls.filter((call: RecordedCall) => call.method === "POST" && call.path === "/rest/api/3/issue")).toHaveLength(2);
   });
 });
 
