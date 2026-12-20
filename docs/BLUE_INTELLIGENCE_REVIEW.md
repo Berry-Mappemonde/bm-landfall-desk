@@ -20,6 +20,18 @@ One Forge app, two verdicts:
 - `assess-port` is the read-only Rovo/MCP action for the review loop.
   `caseId=sample-doubtful-port` returns clearly labelled sample data.
 
+## Compare nearby entries
+
+The Jira panel and assess-port response use the rounded query position to
+rank up to five distinct ports within 100 km. The panel shows approximate
+straight-line distances to the nearest tenth of a kilometre. A shared Marine
+Regions ID gives **Same zone**. Different IDs flag **Different zone**. Missing
+IDs give **Zone unverified**. These labels describe the feed, never clearance
+or readiness. A missing zone record cannot establish high seas.
+
+An empty search and an unusable response have different messages. When only
+some records are usable, the panel reports how many were skipped.
+
 ## Routing rules
 
 - No Rovo reading yet: `ROVO_FIRST`.

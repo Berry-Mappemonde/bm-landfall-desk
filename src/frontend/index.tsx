@@ -462,13 +462,27 @@ const ReviewCard = (props: {
       ) : null}
       {blueIntelligence.status === "AVAILABLE" ? (
         <Stack space="space.100">
+          <Heading size="small">Nearby ports of entry</Heading>
           <Text>{blueIntelligence.detail}</Text>
+          {blueIntelligence.nearbyPorts.length ? (
+            <Text>Closest first. Distances are approximate, measured from the rounded query point. Zone comparisons use Marine Regions IDs.</Text>
+          ) : <Text>No ports returned within 100 km. This does not rule out an entry point.</Text>}
+          {blueIntelligence.excludedRows > 0 ? (
+            <Text>Skipped {blueIntelligence.excludedRows} duplicate or unusable results.</Text>
+          ) : null}
           {blueIntelligence.nearbyPorts.map((port) => (
-            <Text key={`${port.name}-${port.lat}-${port.lon}`}>
-              Nearby port of entry: {port.name}
-              {port.distanceKm !== undefined ? `, ${port.distanceKm} km` : ""}
-              {port.countryIso2 ? `, ${port.countryIso2}` : ""}
-            </Text>
+            <Stack key={JSON.stringify([port.name, port.lat, port.lon])} space="space.050">
+              <Inline space="space.100">
+                <Text>{port.name}{port.countryIso2 ? ` (${port.countryIso2})` : ""}</Text>
+                <Lozenge appearance={port.zoneMatch === "different" ? "inprogress" : "default"}>
+                  {port.zoneMatch === "same" ? "Same zone" : port.zoneMatch === "different" ? "Different zone" : "Zone unverified"}
+                </Lozenge>
+              </Inline>
+              <Text>
+                {port.approximateKm < 0.1 ? "Under 0.1" : port.approximateKm.toFixed(1)} km
+                {port.mrgid ? ` · MRGID ${port.mrgid}` : ""}
+              </Text>
+            </Stack>
           ))}
           {blueIntelligence.attribution ? <Text>{blueIntelligence.attribution}</Text> : null}
         </Stack>

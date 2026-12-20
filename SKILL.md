@@ -245,7 +245,7 @@ Exposed to custom agents in Rovo Studio.
 
 ```bash
 npm ci
-npm test          # vitest run — 158 tests passed, 13 files
+npm test          # vitest run
 npm run typecheck # tsc --noEmit — exits 0
 ```
 
