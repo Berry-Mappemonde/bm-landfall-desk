@@ -148,3 +148,16 @@ describe("assess-landfall handler (the rovo:mcp tool)", () => {
     expect(result.error).toContain("Unknown landfall case");
   });
 });
+
+describe("manifest egress for marine context", () => {
+  it("declares the marine and Blue Intelligence public hosts, and not Marine Regions or EMODnet", () => {
+    const parsed = parse(readFileSync("manifest.yml", "utf8")) as {
+      permissions: { external?: { fetch?: { backend?: Array<{ address: string }> } } };
+    };
+    const hosts = (parsed.permissions.external?.fetch?.backend ?? []).map((entry) => entry.address);
+    expect(hosts).toContain("https://api.open-meteo.com");
+    expect(hosts).toContain("https://marine-api.open-meteo.com");
+    expect(hosts).toContain("https://blueintelligence.online");
+    expect(hosts.join(" ")).not.toMatch(/marineregions\.org|emodnet-bathymetry/i);
+  });
+});

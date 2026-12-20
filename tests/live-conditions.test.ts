@@ -234,6 +234,8 @@ describe("live conditions connector (Open-Meteo, context only)", () => {
       };
     };
     expect(manifest.permissions.external?.fetch?.backend).toEqual([
+      { address: "https://marine-api.open-meteo.com" },
+      { address: "https://blueintelligence.online" },
       { address: `https://${LIVE_CONDITIONS_HOST}` },
     ]);
     // No new OAuth scope for a public, keyless feed.
