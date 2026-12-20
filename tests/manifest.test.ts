@@ -26,7 +26,7 @@ interface Manifest {
     function: Array<{ key: string; handler: string }>;
   };
   resources: Array<{ key: string; path: string }>;
-  permissions: { scopes: string[] };
+  permissions: { scopes: string[]; external?: { fetch?: { backend?: Array<{ address: string }> } } };
   app: { rovo?: { tag: string; description: string; keywords: string[] } };
 }
 
@@ -42,7 +42,7 @@ describe("manifest.yml", () => {
     expect(manifest.modules["rovo:mcp"]).toHaveLength(1);
     const mcp = manifest.modules["rovo:mcp"][0];
     expect(mcp.name.length).toBeLessThanOrEqual(30);
-    expect(mcp.tools).toEqual(["assess-landfall"]);
+    expect(mcp.tools).toEqual(["assess-landfall", "assess-port"]);
     for (const tool of mcp.tools) {
       const action = manifest.modules.action.find((a) => a.key === tool);
       expect(action?.actionVerb).toBe("GET");
@@ -71,6 +71,16 @@ describe("manifest.yml", () => {
       expect(existsSync(`${resource!.path}/${match![2]}`)).toBe(true);
     }
     expect(agent.actions).toEqual(manifest.modules["rovo:mcp"][0].tools);
+  });
+
+  it("declares exact public egress hosts only, with no Toloka egress", () => {
+    const hosts = (manifest.permissions.external?.fetch?.backend ?? []).map((entry) => entry.address).sort();
+    expect(hosts).toEqual([
+      "https://api.blueintelligence.online",
+      "https://api.open-meteo.com",
+      "https://blueintelligence.online",
+      "https://marine-api.open-meteo.com",
+    ]);
   });
 
   it("requests only Jira work, app storage, and the two Teamwork Graph read scopes the curated query needs", () => {
@@ -115,13 +125,19 @@ describe("manifest wiring for real issue fields", () => {
     expect(agent.conversationStarters?.join(" ")).not.toMatch(/ajaccio|marigot/i);
   });
 
-  it("keeps backend code out of the panel bundle (type-only imports from src/)", () => {
+  it("keeps backend code out of the panel and its shared reply validator", () => {
     const frontend = readFileSync("src/frontend/index.tsx", "utf8");
     const localImports = [...frontend.matchAll(/^import (type )?[^;]*from "(\.\.?\/[^"]+)";/gm)];
     expect(localImports.length).toBeGreaterThan(0);
     for (const match of localImports) {
+      if (match[2] === "../domain/rovo-reading") continue;
       expect(match[1], match[2]).toBe("type ");
     }
+    // Both layers validate the same JSON. The validator must have no runtime dependencies.
+    const validator = readFileSync("src/domain/rovo-reading.ts", "utf8");
+    expect(validator.replace(/^import type [^;]*;/gm, "")).not.toMatch(
+      /\b(?:import|require)\b|\bexport\s+[^;]*?\sfrom\s+["']/,
+    );
   });
 
   it("never states a land border between France and the United Kingdom", () => {

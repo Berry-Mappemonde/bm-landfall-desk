@@ -191,11 +191,12 @@ The first source that provides a field wins. The panel reports a count per origi
 ## Limits
 
 - **Read-only**: no Jira writes, no property writes, no subtask creation.
-- **One external call**: live wind/temperature at the stop from the public Open-Meteo forecast API (no key, single egress host `api.open-meteo.com` in `manifest.yml`, stop coordinates rounded to 2 decimals, 2.5 s timeout). It is context only (`liveConditions` beside the assessment; when available it also carries `observedAt`, `checkedAt` and `ageMinutesAtCheck`, so consumers can see how old the model forecast was when checked): an absent, slow or malformed feed is `UNAVAILABLE` and the verdict is identical either way. Citation URLs are never fetched. Built-in examples request no live conditions (pinned clock).
+- **Two public read-only egress hosts**: `https://api.open-meteo.com` for live wind/temperature at the stop, and `https://api.blueintelligence.online` for nearby ports of entry and the EEZ. Both are keyless. There is no Toloka egress and no API key. Stop coordinates are rounded to 2 decimals, with a 2.5 s timeout. Live conditions are context only (`liveConditions` beside the assessment; when available it also carries `observedAt`, `checkedAt` and `ageMinutesAtCheck`, so consumers can see how old the model forecast was when checked): an absent, slow or malformed feed is `UNAVAILABLE` and the verdict is identical either way. Citation URLs are never fetched. Built-in examples request no live conditions (pinned clock).
+- **Blue Intelligence review loop**: the read-only `assess-port` action (`src/review-rovo.ts`, also exposed on the Rovo agent and the MCP tool list) reports the doubtful-port review, Rovo-first routing, Toloka status and human Gold state. `caseId=sample-doubtful-port` uses clearly labelled sample data. At `ROVO_FIRST` a reviewer can check and save a pasted reply in the panel. The action remains read-only and a paste cannot prove authorship. Only `TOLOKA_REVIEW` permits batch preparation and only `READY_FOR_GOLD` permits a human decision. The app may prepare a Toloka export; it does not call Toloka, launch a campaign, or spend money. A real pilot needs a fresh world run and explicit approval. This skill does not claim that a live Toloka campaign has run or been funded.
 - **No date input**: assessment clock is the server's current UTC day (`new Date()`).
 - **Teamwork Graph optional**: calls `jiraWorkItemComments` curated query as the current user; `UNAVAILABLE` or missing scopes leave the verdict unchanged.
 - **Forge runtime**: Node.js 22 (`nodejs22.x`).
-- **Scopes used**: `read:jira-work`, `read:graph:issue:jira`, `read:graph:issue-comment:jira` (the last two only for optional graph context), plus the `api.open-meteo.com` egress entry (no OAuth scope for a public feed).
+- **Scopes used**: `read:jira-work`, `read:graph:issue:jira`, `read:graph:issue-comment:jira` (the last two only for optional graph context), plus the public read-only egress entries `https://api.open-meteo.com` and `https://api.blueintelligence.online` (no OAuth scope for a public feed). No Toloka egress and no API key. The same agent and MCP module also expose the read-only `assess-port` action for the Blue Intelligence review loop.
 
 ---
 
@@ -245,7 +246,7 @@ Exposed to custom agents in Rovo Studio.
 
 ```bash
 npm ci
-npm test          # vitest run — 142 tests passed, 11 files
+npm test          # vitest run
 npm run typecheck # tsc --noEmit — exits 0
 ```
 
@@ -257,6 +258,8 @@ The test suite covers:
 - Rovo action against a fake Jira client (issue reads, examples, incomplete, error)
 - Subtask idempotency and seed function
 - Muted-sensor badge, example escales, and the live-conditions connector against a fake fetch
+- Blue Intelligence review routing, fail-closed agreement, Toloka export with no spend, and human Gold recording (`tests/review.test.ts`)
+- Blue Intelligence connector against a fake fetch (`tests/blue-intelligence.test.ts`)
 - Manifest validation
 
 ---
