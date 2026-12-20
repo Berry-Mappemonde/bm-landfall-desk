@@ -101,3 +101,15 @@ Seven example escales beyond the bundle cases: La Rochelle (departure port), Poi
 ## Live conditions (Open-Meteo)
 
 At assessment time on a real issue, current wind and temperature at the stop are fetched from the public Open-Meteo forecast API (`https://api.open-meteo.com/v1/forecast`, no key; stop coordinates rounded to 2 decimals). This is runtime context only: it is not stored, not a case input, and never changes the verdict; an absent or malformed feed is reported `UNAVAILABLE`. Open-Meteo is a model forecast, not an official warning source.
+
+## Marine context (waves, depth, AMP)
+
+`src/marine-conditions.ts` can fetch runtime context beside a landfall assessment. It is not wired into the panel yet, it is not a case input, and it never changes the verdict. Stop coordinates are rounded to 2 decimals. A timeout, HTTP error, 404, or malformed body is `UNAVAILABLE`.
+
+| Feed | URL | Notes |
+| --- | --- | --- |
+| Waves | `https://marine-api.open-meteo.com/v1/marine` | `wave_height`, `wave_direction`, `wave_period`. Open-Meteo data: CC BY 4.0. Free API for non-commercial use. |
+| Depth | `https://blueintelligence.online/api/depth` | Approach depth via Blue Intelligence. The connector does not call EMODnet directly. |
+| AMP | `https://blueintelligence.online/api/amp/near` | Nearby marine protected areas via Blue Intelligence. A 404 is `UNAVAILABLE`. At most 20 areas are kept. |
+
+`manifest.yml` declares `https://marine-api.open-meteo.com` and `https://blueintelligence.online` for development validation only. It does not declare `www.marineregions.org` or `rest.emodnet-bathymetry.eu`.
