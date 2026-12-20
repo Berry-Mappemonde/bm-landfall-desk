@@ -20,6 +20,8 @@ export const WEBHOOK_SECRET_ENV = "LANDFALL_WEBHOOK_SECRET";
 export const REVIEW_PROPERTY_KEY = "bm.blueintelligence.review";
 export const REVIEW_PROPERTY_SCHEMA = "bm.blueintelligence.review/v1";
 export const WEBTRIGGER_BUDGET_MS = 55_000;
+/** Cap the JSON body well below Forge's 5 MB web-trigger payload limit. */
+export const WEBTRIGGER_MAX_BODY_BYTES = 16_384;
 
 const JSON_HEADERS = { "Content-Type": ["application/json"] };
 
@@ -100,7 +102,7 @@ async function run(event: WebTriggerEvent, deps: WebTriggerDeps): Promise<WebTri
     });
   }
 
-  const method = (event.method ?? "POST").toUpperCase();
+  const method = typeof event.method === "string" ? event.method.trim().toUpperCase() : "";
   if (method !== "POST") {
     return jsonResult("method-not-allowed", 405, {
       ok: false,
@@ -113,7 +115,7 @@ async function run(event: WebTriggerEvent, deps: WebTriggerDeps): Promise<WebTri
     return jsonResult("bad-request", 400, { ok: false, error: payload.error });
   }
 
-  const issueKey = readIssueKey(payload.value, event.queryParameters);
+  const issueKey = readIssueKey(payload.value);
   if (!issueKey) {
     return jsonResult("bad-request", 400, {
       ok: false,
@@ -153,16 +155,20 @@ async function run(event: WebTriggerEvent, deps: WebTriggerDeps): Promise<WebTri
   };
 
   if (wantsSync) {
-    const written = await syncReviewProperty(client, ref, snapshot);
-    if (!written.ok) {
-      return jsonResult("error", 500, {
-        ok: false,
-        ...snapshot,
-        error: written.error,
-        sync,
-      });
+    // Incomplete evidence has no landfall verdict to store. Leave the review
+    // property untouched and never approve Gold.
+    if (assessment.status !== "INCOMPLETE") {
+      const written = await syncReviewProperty(client, ref, snapshot);
+      if (!written.ok) {
+        return jsonResult("error", 500, {
+          ok: false,
+          ...snapshot,
+          error: written.error,
+          sync,
+        });
+      }
+      sync = { ...sync, written: true };
     }
-    sync = { ...sync, written: true };
   }
 
   return jsonResult("ok", 200, {
@@ -231,6 +237,9 @@ function parseJsonBody(
   if (body === undefined || body.trim() === "") {
     return { ok: true, value: {} };
   }
+  if (Buffer.byteLength(body, "utf8") > WEBTRIGGER_MAX_BODY_BYTES) {
+    return { ok: false, error: "JSON body is too large." };
+  }
   try {
     const parsed: unknown = JSON.parse(body);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -242,17 +251,9 @@ function parseJsonBody(
   }
 }
 
-function readIssueKey(
-  payload: Record<string, unknown>,
-  query: WebTriggerEvent["queryParameters"],
-): string | undefined {
+function readIssueKey(payload: Record<string, unknown>): string | undefined {
   const fromBody = payload.issueKey ?? payload.issue;
-  if (typeof fromBody === "string" && fromBody.trim() !== "") {
-    return fromBody.trim();
-  }
-  const fromQuery = query?.issueKey;
-  const text = Array.isArray(fromQuery) ? fromQuery[0] : fromQuery;
-  return typeof text === "string" && text.trim() !== "" ? text.trim() : undefined;
+  return typeof fromBody === "string" && fromBody.trim() !== "" ? fromBody.trim() : undefined;
 }
 
 function toSnapshot(result: IssueAssessment, clock: string, ref: string): LandfallSnapshot {

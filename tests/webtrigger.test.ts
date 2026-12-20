@@ -6,8 +6,10 @@ import {
   REVIEW_PROPERTY_KEY,
   WEBHOOK_SECRET_ENV,
   WEBTRIGGER_BUDGET_MS,
+  WEBTRIGGER_MAX_BODY_BYTES,
   handler,
   mergeReviewProperty,
+  secretsEqual,
 } from "../src/webtrigger";
 import { doc, fakeJira, issueResponse } from "./fake-jira";
 
@@ -61,11 +63,14 @@ function event(init: {
   secretHeader?: string;
   bearer?: string;
   body?: unknown;
-  method?: string;
+  method?: string | null;
+  queryParameters?: Record<string, string[]>;
+  rawBody?: string;
 }): {
-  method: string;
+  method?: string;
   headers: Record<string, string[]>;
   body: string;
+  queryParameters?: Record<string, string[]>;
 } {
   const headers: Record<string, string[]> = { "Content-Type": ["application/json"] };
   if (init.secretHeader !== undefined) {
@@ -74,11 +79,22 @@ function event(init: {
   if (init.bearer !== undefined) {
     headers.authorization = [`Bearer ${init.bearer}`];
   }
-  return {
-    method: init.method ?? "POST",
+  const payload: {
+    method?: string;
+    headers: Record<string, string[]>;
+    body: string;
+    queryParameters?: Record<string, string[]>;
+  } = {
     headers,
-    body: JSON.stringify(init.body ?? { issueKey: "LAND-1" }),
+    body: init.rawBody ?? JSON.stringify(init.body ?? { issueKey: "LAND-1" }),
   };
+  if (init.method !== null) {
+    payload.method = init.method ?? "POST";
+  }
+  if (init.queryParameters) {
+    payload.queryParameters = init.queryParameters;
+  }
+  return payload;
 }
 
 function parseBody(response: { body: string }): Record<string, unknown> {
@@ -177,6 +193,66 @@ describe("Forge web trigger handler", () => {
     expect(written.gold?.decision).toBe("pending");
     expect(written.gold?.decision).not.toBe("confirmed");
     expect(asUserCalls).toEqual([]);
+  });
+
+  it("returns 405 when the HTTP method is omitted", async () => {
+    const response = await handler(event({ secretHeader: FIXTURE_TOKEN, method: null }));
+    expect(response.statusCode).toBe(405);
+    expect(appClient.calls).toHaveLength(0);
+  });
+
+  it("ignores issueKey in the query string and requires it in the JSON body", async () => {
+    const response = await handler(
+      event({
+        secretHeader: FIXTURE_TOKEN,
+        body: {},
+        queryParameters: { issueKey: ["LAND-1"] },
+      }),
+    );
+    expect(response.statusCode).toBe(400);
+    expect(parseBody(response).error).toBe("issueKey is required.");
+    expect(appClient.calls).toHaveLength(0);
+  });
+
+  it("returns 400 when the JSON body exceeds the size cap", async () => {
+    const oversized = `{"issueKey":"LAND-1","pad":"${"x".repeat(WEBTRIGGER_MAX_BODY_BYTES)}"}`;
+    expect(Buffer.byteLength(oversized, "utf8")).toBeGreaterThan(WEBTRIGGER_MAX_BODY_BYTES);
+    const response = await handler(event({ secretHeader: FIXTURE_TOKEN, rawBody: oversized }));
+    expect(response.statusCode).toBe(400);
+    expect(parseBody(response).error).toBe("JSON body is too large.");
+    expect(appClient.calls).toHaveLength(0);
+  });
+
+  it("does not write landfall on an INCOMPLETE assessment", async () => {
+    appClient = fakeJira([
+      issueResponse("LAND-4", { summary: "Nothing here", description: null }),
+      (call) =>
+        call.method === "GET" && call.path.endsWith(`/properties/${REVIEW_PROPERTY_KEY}`)
+          ? { status: 404, body: { errorMessages: ["not found"] } }
+          : undefined,
+      (call) =>
+        call.method === "PUT" && call.path.endsWith(`/properties/${REVIEW_PROPERTY_KEY}`)
+          ? { status: 200, body: null }
+          : undefined,
+    ]);
+    const response = await handler(
+      event({
+        secretHeader: FIXTURE_TOKEN,
+        body: { issueKey: "LAND-4", sync: true },
+      }),
+    );
+    expect(response.statusCode).toBe(200);
+    const payload = parseBody(response);
+    expect(payload.status).toBe("INCOMPLETE");
+    expect(payload.goldApproved).toBe(false);
+    expect(payload.sync).toMatchObject({ requested: true, written: false, goldApproved: false });
+    expect(appClient.calls.filter((call) => call.method === "PUT")).toHaveLength(0);
+    expect(asUserCalls).toEqual([]);
+  });
+
+  it("compares secrets of different lengths in constant time without matching", () => {
+    expect(secretsEqual("short", "a-much-longer-fixture-token")).toBe(false);
+    expect(secretsEqual(FIXTURE_TOKEN, FIXTURE_TOKEN)).toBe(true);
   });
 
   it("does not turn a pending Gold decision into confirmed when merging", () => {
