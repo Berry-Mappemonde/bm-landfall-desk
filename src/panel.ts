@@ -19,6 +19,12 @@ import {
   type LiveConditions,
   type LiveConditionsDeps,
 } from "./live-conditions";
+import {
+  loadMarineConditions,
+  marineConditionsUnavailable,
+  type MarineConditions,
+  type MarineConditionsDeps,
+} from "./marine-conditions";
 
 export interface PanelState {
   assessmentClock: string;
@@ -36,11 +42,21 @@ export interface PanelState {
   review: IssueReview;
   /** Nearby ports / EEZ from the Blue Intelligence partner API. Context only. */
   blueIntelligence: BlueIntelligenceContext;
+  /** Optional marine waves, EMODnet depth and nearby MPAs. Context only, never a verdict input. */
+  marineConditions: MarineConditions;
 }
 
 const REQUIRED: ReadonlySet<EvidenceFieldKey> = new Set<EvidenceFieldKey>(["stop_lat", "stop_lon"]);
 
-function panelState(result: IssueAssessment, now: Date, graph: GraphContext, liveConditions: LiveConditions, review: IssueReview, blueIntelligence: BlueIntelligenceContext): PanelState {
+function panelState(
+  result: IssueAssessment,
+  now: Date,
+  graph: GraphContext,
+  liveConditions: LiveConditions,
+  review: IssueReview,
+  blueIntelligence: BlueIntelligenceContext,
+  marineConditions: MarineConditions,
+): PanelState {
   return {
     assessmentClock: formatIsoDay(now),
     result,
@@ -52,6 +68,7 @@ function panelState(result: IssueAssessment, now: Date, graph: GraphContext, liv
     liveConditions,
     review,
     blueIntelligence,
+    marineConditions,
   };
 }
 
@@ -63,11 +80,20 @@ export async function loadPanel(
   graphLookup?: GraphLookup,
   liveDeps?: LiveConditionsDeps,
   blueDeps?: BlueIntelligenceDeps,
+  marineDeps?: MarineConditionsDeps,
 ): Promise<PanelState> {
   const result = await assessIssue(client, issueRef, now);
   const graph = await loadGraphContext(graphLookup);
   const review = await loadIssueReview(client, issueRef);
-  return panelState(result, now, graph, await liveFor(result, liveDeps), review, await blueFor(result, review, blueDeps));
+  return panelState(
+    result,
+    now,
+    graph,
+    await liveFor(result, liveDeps),
+    review,
+    await blueFor(result, review, blueDeps),
+    await marineFor(result, marineDeps),
+  );
 }
 
 export type SavePanelResult =
@@ -107,12 +133,24 @@ export async function savePanel(
   graphLookup?: GraphLookup,
   liveDeps?: LiveConditionsDeps,
   blueDeps?: BlueIntelligenceDeps,
+  marineDeps?: MarineConditionsDeps,
 ): Promise<SavePanelResult> {
   const saved = await saveEvidence(client, issueRef, values, now);
   if (saved.ok) {
     const graph = await loadGraphContext(graphLookup);
     const review = await loadIssueReview(client, issueRef);
-    return { ok: true, panel: panelState(saved.result, now, graph, await liveFor(saved.result, liveDeps), review, await blueFor(saved.result, review, blueDeps)) };
+    return {
+      ok: true,
+      panel: panelState(
+        saved.result,
+        now,
+        graph,
+        await liveFor(saved.result, liveDeps),
+        review,
+        await blueFor(saved.result, review, blueDeps),
+        await marineFor(saved.result, marineDeps),
+      ),
+    };
   }
   return {
     ok: false,
@@ -142,6 +180,26 @@ async function liveFor(
   const lat = Number((result.fields.stop_lat ?? "").replace(",", "."));
   const lon = Number((result.fields.stop_lon ?? "").replace(",", "."));
   return loadLiveConditions({ lat, lon }, liveDeps);
+}
+
+/**
+ * Marine conditions for an assessed issue, when the caller wired the connector
+ * (`marineDeps` present; the resolver passes `{}` for the real fetches).
+ * Without it, or without an assessed stop, UNAVAILABLE — the verdict above
+ * was computed either way and does not read this.
+ */
+async function marineFor(
+  result: IssueAssessment,
+  marineDeps: MarineConditionsDeps | undefined,
+): Promise<MarineConditions> {
+  if (!marineDeps || result.status !== "ASSESSED") {
+    return marineConditionsUnavailable(
+      "Marine conditions were not requested for this assessment.",
+    );
+  }
+  const lat = Number((result.fields.stop_lat ?? "").replace(",", "."));
+  const lon = Number((result.fields.stop_lon ?? "").replace(",", "."));
+  return loadMarineConditions({ lat, lon }, marineDeps);
 }
 
 async function blueFor(

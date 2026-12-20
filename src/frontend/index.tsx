@@ -210,7 +210,10 @@ const App = () => {
 
       {panel && result?.status === "ASSESSED" ? (
         <Stack space="space.100">
-          <LiveConditionsCard live={panel.liveConditions} />
+          <Inline space="space.200" alignBlock="start">
+            <LiveConditionsCard live={panel.liveConditions} />
+            <MarineConditionsCard marine={panel.marineConditions} />
+          </Inline>
           <Inline space="space.100">
             <Button isDisabled={saving || refreshing} onClick={onRefresh}>
               {refreshing ? "Checking saved stop…" : panel.liveConditions.status === "AVAILABLE"
@@ -601,6 +604,64 @@ const LiveConditionsCard = (props: { live: PanelState["liveConditions"] }) => {
         km/h, {live.temperatureC} °C (stop rounded to {live.latitude}, {live.longitude}).
         This forecast does not affect the landfall verdict.
       </Text>
+    </Stack>
+  );
+};
+
+const MarineConditionsCard = (props: { marine: PanelState["marineConditions"] }) => {
+  const { marine } = props;
+  const waves = marine.waves;
+  const depth = marine.depth;
+  const amp = marine.amp;
+  const unavailable = [waves, depth, amp].filter((feed) => feed.status === "UNAVAILABLE");
+  if (unavailable.length === 3) {
+    return (
+      <SectionMessage appearance="information" title="Marine conditions">
+        <Text>
+          {waves.status === "UNAVAILABLE"
+            ? waves.reason
+            : "Marine conditions are unavailable. The landfall verdict does not depend on marine conditions."}
+        </Text>
+      </SectionMessage>
+    );
+  }
+  return (
+    <Stack space="space.100">
+      <Heading size="small">Marine conditions</Heading>
+      {waves.status === "AVAILABLE" ? (
+        <Text>
+          Open-Meteo Marine waves {waves.waveHeightM} m from {waves.waveDirectionDeg}°, period{" "}
+          {waves.wavePeriodS} s (stop rounded to {waves.latitude}, {waves.longitude}).
+        </Text>
+      ) : (
+        <Text>{waves.reason}</Text>
+      )}
+      {depth.status === "AVAILABLE" ? (
+        <Text>
+          EMODnet depth {depth.onLand || depth.depthM === null ? "on land" : `${depth.depthM} m`}
+          {depth.cached ? " (cached)" : ""}.
+        </Text>
+      ) : (
+        <Text>{depth.reason}</Text>
+      )}
+      {amp.status === "AVAILABLE" ? (
+        amp.areas.length ? (
+          <Stack space="space.050">
+            <Text>Nearby ProtectedSeas MPAs:</Text>
+            {amp.areas.map((area) => (
+              <Text key={area.id}>
+                {area.name}
+                {area.distanceKm !== undefined ? ` · ${area.distanceKm} km` : ""}
+              </Text>
+            ))}
+          </Stack>
+        ) : (
+          <Text>No nearby ProtectedSeas MPAs were returned for this stop.</Text>
+        )
+      ) : (
+        <Text>{amp.reason}</Text>
+      )}
+      <Text>This marine context does not affect the landfall verdict.</Text>
     </Stack>
   );
 };

@@ -37,8 +37,8 @@ export const MARINE_DEPTH_ATTRIBUTION =
   "(EMODnet bathymetry cache). Context only.";
 
 export const MARINE_AMP_ATTRIBUTION =
-  "Blue Intelligence nearby marine protected areas via " +
-  "https://blueintelligence.online/api/amp/near. Context only.";
+  "Blue Intelligence nearby ProtectedSeas marine protected areas via " +
+  "https://blueintelligence.online/api/landfall/assess. Context only.";
 
 const VERDICT_NOTE = "The landfall verdict does not depend on marine conditions.";
 
@@ -173,7 +173,16 @@ export function marineAmpNearUrl(latitude: number, longitude: number): string {
     lat: latitude.toFixed(2),
     lon: longitude.toFixed(2),
   });
-  return `https://${BLUE_INTELLIGENCE_PUBLIC_HOST}/api/amp/near?${params.toString()}`;
+  return `https://${BLUE_INTELLIGENCE_PUBLIC_HOST}/api/landfall/assess?${params.toString()}`;
+}
+
+/** Combined UNAVAILABLE snapshot when the panel did not request marine context. */
+export function marineConditionsUnavailable(reason: string): MarineConditions {
+  return {
+    waves: WAVES_UNAVAILABLE(reason),
+    depth: DEPTH_UNAVAILABLE(reason),
+    amp: AMP_UNAVAILABLE(reason),
+  };
 }
 
 function usableStop(lat: number, lon: number): { latitude: number; longitude: number } | undefined {
@@ -349,12 +358,26 @@ function ampFromUnknown(value: unknown): NearbyAmp | undefined {
   };
 }
 
+function ampNearItems(value: unknown): unknown[] | undefined {
+  const ampNear = asRecord(value);
+  if (!ampNear) return undefined;
+  if (ampNear.status === "UNAVAILABLE") return undefined;
+  return Array.isArray(ampNear.items) ? ampNear.items : undefined;
+}
+
 function ampRows(body: unknown): unknown[] | undefined {
   if (Array.isArray(body)) return body;
   const block = asRecord(body);
   if (!block) return undefined;
-  for (const key of ["items", "areas", "features", "amps"]) {
-    if (Array.isArray(block[key])) return block[key] as unknown[];
+  const nested = asRecord(block.data);
+  // Public assess payload: data.amp_near?.items (or the same keys at the top level).
+  if (block.amp_near !== undefined || nested?.amp_near !== undefined) {
+    return ampNearItems(block.amp_near) ?? ampNearItems(nested?.amp_near);
+  }
+  for (const source of nested ? [block, nested] : [block]) {
+    for (const key of ["items", "areas", "features", "amps"]) {
+      if (Array.isArray(source[key])) return source[key] as unknown[];
+    }
   }
   return undefined;
 }

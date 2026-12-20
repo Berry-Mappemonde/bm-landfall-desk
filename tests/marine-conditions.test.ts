@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
 import { assessmentDate, evaluateLandfall } from "../src/domain/evaluator";
 import { landfallCases } from "../src/domain/cases";
+import { fieldsToDescriptionLines } from "../src/domain/evidence";
 import {
   BLUE_INTELLIGENCE_PUBLIC_HOST,
   MARINE_AMP_MAX,
@@ -20,6 +21,14 @@ import {
   parseMarineWaves,
   type MarineFetch,
 } from "../src/marine-conditions";
+import { loadPanel, savePanel } from "../src/panel";
+import { doc, fakeJira, issueResponse } from "./fake-jira";
+
+vi.mock("@forge/api", () => ({
+  fetch: async () => {
+    throw new Error("live network calls are forbidden in unit tests");
+  },
+}));
 
 const checked = () => new Date("2026-12-06T09:17:21Z");
 const STOP = { lat: 41.9192, lon: 8.7386 };
@@ -76,7 +85,11 @@ describe("marine conditions connector (waves, depth, AMP; context only)", () => 
       if (url.includes("/api/depth?")) {
         return { ok: true, status: 200, json: async () => DEPTH_SEA };
       }
-      return { ok: true, status: 200, json: async () => AMP_BODY };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, amp_near: { status: "OK", items: AMP_BODY.items } }),
+      };
     };
     const marine = await loadMarineConditions(STOP, { fetchFn, now: checked });
     expect(seen).toEqual([
@@ -89,7 +102,7 @@ describe("marine conditions connector (waves, depth, AMP; context only)", () => 
     expect(seen[0]).toContain("latitude=41.92");
     expect(seen[0]).not.toContain("41.9192");
     expect(seen[1]).toBe(`https://${BLUE_INTELLIGENCE_PUBLIC_HOST}/api/depth?lat=41.92&lon=8.74`);
-    expect(seen[2]).toBe(`https://${BLUE_INTELLIGENCE_PUBLIC_HOST}/api/amp/near?lat=41.92&lon=8.74`);
+    expect(seen[2]).toBe(`https://${BLUE_INTELLIGENCE_PUBLIC_HOST}/api/landfall/assess?lat=41.92&lon=8.74`);
     expect(seen.join(" ")).not.toMatch(/marineregions\.org|emodnet-bathymetry\.eu/);
     expect(seen.every((url) => !url.includes("https://api.open-meteo.com"))).toBe(true);
     expect(marine.waves).toMatchObject({
@@ -147,7 +160,7 @@ describe("marine conditions connector (waves, depth, AMP; context only)", () => 
     }
   });
 
-  it("treats a 404 from depth or AMP as UNAVAILABLE, including the current AMP /near gap", async () => {
+  it("treats a 404 from depth or AMP as UNAVAILABLE, including a missing assess feed", async () => {
     const depth = await loadMarineDepth(STOP, {
       fetchFn: async () => ({ ok: false, status: 404, json: async () => ({ detail: "missing" }) }),
     });
@@ -215,6 +228,30 @@ describe("marine conditions connector (waves, depth, AMP; context only)", () => 
     expect(parseMarineAmp({ features: [] }, 41.92, 8.74)).toMatchObject({ status: "AVAILABLE", areas: [] });
     expect(
       parseMarineAmp(
+        { ok: true, amp_near: { status: "OK", items: AMP_BODY.items } },
+        41.92,
+        8.74,
+      ),
+    ).toMatchObject({
+      status: "AVAILABLE",
+      areas: [{ id: "AMP-1", name: "Bouches de Bonifacio" }, { id: "AMP-2", name: "Iles Sanguinaires" }],
+    });
+    expect(
+      parseMarineAmp(
+        { data: { amp_near: { items: [{ id: "AMP-3", name: "Scandola", distance_km: 18.2 }] } } },
+        41.92,
+        8.74,
+      ),
+    ).toMatchObject({ status: "AVAILABLE", areas: [{ id: "AMP-3", name: "Scandola", distanceKm: 18.2 }] });
+    expect(parseMarineAmp({ amp_near: { status: "UNAVAILABLE", items: [] } }, 41.92, 8.74).status).toBe("UNAVAILABLE");
+    expect(parseMarineAmp({ items: AMP_BODY.items }, 41.92, 8.74)).toMatchObject({
+      status: "AVAILABLE",
+      areas: [{ id: "AMP-1" }, { id: "AMP-2" }],
+    });
+    expect(parseMarineAmp({ areas: AMP_BODY.items }, 41.92, 8.74).status).toBe("AVAILABLE");
+    expect(parseMarineAmp({ amps: AMP_BODY.items }, 41.92, 8.74).status).toBe("AVAILABLE");
+    expect(
+      parseMarineAmp(
         {
           type: "FeatureCollection",
           features: [{ type: "Feature", id: "AMP-9", properties: { name: "Test AMP", lat: 41.9, lon: 8.7 } }],
@@ -278,5 +315,146 @@ describe("marine conditions connector (waves, depth, AMP; context only)", () => 
     expect(hosts.join("\n")).not.toMatch(
       /www\.marineregions\.org|rest\.emodnet-bathymetry\.eu|noonsite|noforeignland|navily|activecaptain|cruiserswiki|doyle|imray|navoplan/i,
     );
+  });
+});
+
+describe("marine conditions on the Landfall Desk panel", () => {
+  const NOW = assessmentDate("2026-12-06");
+  const AJACCIO_FIELDS = {
+    stop_name: "Ajaccio (Corse)",
+    stop_lat: "41.9192",
+    stop_lon: "8.7386",
+    stop_zone_mrgid: "5677",
+    record_lat: "41.9263991",
+    record_lon: "8.7376029",
+    record_zone_mrgid: "5677",
+    record_extracted_at: "2026-08-26T11:14:21Z",
+    record_validated: "yes",
+  };
+
+  const marineFetch: MarineFetch = async (url) => {
+    if (url.startsWith(`https://${MARINE_WAVES_HOST}/`)) {
+      return { ok: true, status: 200, json: async () => WAVE_BODY };
+    }
+    if (url.includes("/api/depth?")) {
+      return { ok: true, status: 200, json: async () => DEPTH_SEA };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, amp_near: { status: "OK", items: AMP_BODY.items } }),
+    };
+  };
+
+  function assessedIssue() {
+    return fakeJira([
+      issueResponse("LAND-12", {
+        summary: "Ajaccio arrival",
+        project: { key: "LAND" },
+        description: doc(...fieldsToDescriptionLines(AJACCIO_FIELDS)),
+      }),
+    ]);
+  }
+
+  function savableIssue() {
+    let stored: unknown;
+    return fakeJira([
+      (call) => (call.method === "PUT" ? ((stored = call.body), { status: 200 }) : undefined),
+      issueResponse("LAND-12", { summary: "Ajaccio arrival", project: { key: "LAND" } }),
+      (call) =>
+        call.method === "GET" && call.path.endsWith("/properties/bm.landfall.evidence")
+          ? stored
+            ? { status: 200, body: { value: stored } }
+            : { status: 404 }
+          : undefined,
+    ]);
+  }
+
+  it("returns UNAVAILABLE marineConditions when marineDeps is omitted, without a live fetch", async () => {
+    const panel = await loadPanel(assessedIssue(), "LAND-12", NOW);
+    expect(panel.result.status === "ASSESSED" && panel.result.assessment.verdict).toBe("READY");
+    expect(panel.marineConditions.waves.status).toBe("UNAVAILABLE");
+    expect(panel.marineConditions.depth.status).toBe("UNAVAILABLE");
+    expect(panel.marineConditions.amp.status).toBe("UNAVAILABLE");
+    if (panel.marineConditions.waves.status === "UNAVAILABLE") {
+      expect(panel.marineConditions.waves.reason).toContain("not requested");
+      expect(panel.marineConditions.waves.reason).toContain("verdict does not depend");
+    }
+  });
+
+  it("returns marineConditions from loadPanel and savePanel when marineDeps is provided", async () => {
+    const seen: string[] = [];
+    const deps = {
+      fetchFn: (async (url, init) => {
+        seen.push(url);
+        return marineFetch(url, init);
+      }) satisfies MarineFetch,
+      now: checked,
+    };
+    const panel = await loadPanel(assessedIssue(), "LAND-12", NOW, undefined, undefined, undefined, deps);
+    expect(panel.marineConditions.waves).toMatchObject({ status: "AVAILABLE", waveHeightM: 2.36 });
+    expect(panel.marineConditions.depth).toMatchObject({ status: "AVAILABLE", depthM: 1836.2 });
+    expect(panel.marineConditions.amp.status).toBe("AVAILABLE");
+    if (panel.marineConditions.amp.status === "AVAILABLE") {
+      expect(panel.marineConditions.amp.areas.map((area) => area.id)).toEqual(["AMP-1", "AMP-2"]);
+    }
+    expect(seen).toEqual([
+      marineWavesUrl(41.92, 8.74),
+      marineDepthUrl(41.92, 8.74),
+      marineAmpNearUrl(41.92, 8.74),
+    ]);
+    expect(panel.result.status === "ASSESSED" && panel.result.assessment.verdict).toBe("READY");
+
+    const saved = await savePanel(savableIssue(), "LAND-12", AJACCIO_FIELDS, NOW, undefined, undefined, undefined, deps);
+    expect(saved.ok).toBe(true);
+    if (saved.ok) {
+      expect(saved.panel.marineConditions.waves.status).toBe("AVAILABLE");
+      expect(saved.panel.marineConditions.depth.status).toBe("AVAILABLE");
+      expect(saved.panel.marineConditions.amp.status).toBe("AVAILABLE");
+      expect(saved.panel.result.status === "ASSESSED" && saved.panel.result.assessment.verdict).toBe("READY");
+    }
+
+    const savedWithoutDeps = await savePanel(savableIssue(), "LAND-12", AJACCIO_FIELDS, NOW);
+    expect(savedWithoutDeps.ok).toBe(true);
+    if (savedWithoutDeps.ok) {
+      expect(savedWithoutDeps.panel.marineConditions.waves.status).toBe("UNAVAILABLE");
+      expect(savedWithoutDeps.panel.result.status === "ASSESSED" && savedWithoutDeps.panel.result.assessment.verdict).toBe("READY");
+    }
+  });
+
+  it("never alters the verdict when marine, depth or AMP fetches fail", async () => {
+    const withFeed = await loadPanel(assessedIssue(), "LAND-12", NOW, undefined, undefined, undefined, {
+      fetchFn: marineFetch,
+      now: checked,
+    });
+    const failed = await loadPanel(assessedIssue(), "LAND-12", NOW, undefined, undefined, undefined, {
+      fetchFn: async () => {
+        throw new Error("offline");
+      },
+    });
+    expect(withFeed.marineConditions.waves.status).toBe("AVAILABLE");
+    expect(failed.marineConditions.waves.status).toBe("UNAVAILABLE");
+    expect(failed.marineConditions.depth.status).toBe("UNAVAILABLE");
+    expect(failed.marineConditions.amp.status).toBe("UNAVAILABLE");
+    expect(failed.result).toEqual(withFeed.result);
+    expect(failed.result.status === "ASSESSED" && failed.result.assessment.verdict).toBe("READY");
+
+    const savedFailed = await savePanel(
+      savableIssue(),
+      "LAND-12",
+      AJACCIO_FIELDS,
+      NOW,
+      undefined,
+      undefined,
+      undefined,
+      {
+        fetchFn: async () => ({ ok: false, status: 503, json: async () => ({}) }),
+      },
+    );
+    expect(savedFailed.ok).toBe(true);
+    if (savedFailed.ok) {
+      expect(savedFailed.panel.marineConditions.waves.status).toBe("UNAVAILABLE");
+      expect(savedFailed.panel.result.status === "ASSESSED" && savedFailed.panel.result.assessment.verdict).toBe("READY");
+    }
   });
 });

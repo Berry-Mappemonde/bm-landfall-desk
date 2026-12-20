@@ -104,12 +104,12 @@ At assessment time on a real issue, current wind and temperature at the stop are
 
 ## Marine context (waves, depth, AMP)
 
-`src/marine-conditions.ts` can fetch runtime context beside a landfall assessment. It is not wired into the panel yet, it is not a case input, and it never changes the verdict. Stop coordinates are rounded to 2 decimals. A timeout, HTTP error, 404, or malformed body is `UNAVAILABLE`.
+At assessment time on a real issue, the Landfall Desk panel fetches runtime marine context beside the verdict: Open-Meteo Marine waves, Blue Intelligence approach depth, and nearby ProtectedSeas MPAs from `https://blueintelligence.online/api/landfall/assess` (`amp_near.items`). This is runtime context only: it is not stored, not a case input, and never changes the verdict. Stop coordinates are rounded to 2 decimals. A timeout, HTTP error, 404, or malformed body is `UNAVAILABLE`. Tests may still parse `/api/amp/near` shapes (`items`, `areas`, `features`, `amps`).
 
 | Feed | URL | Notes |
 | --- | --- | --- |
 | Waves | `https://marine-api.open-meteo.com/v1/marine` | `wave_height`, `wave_direction`, `wave_period`. Open-Meteo data: CC BY 4.0. Free API for non-commercial use. |
-| Depth | `https://blueintelligence.online/api/depth` | Approach depth via Blue Intelligence. The connector does not call EMODnet directly. |
-| AMP | `https://blueintelligence.online/api/amp/near` | Nearby marine protected areas via Blue Intelligence. A 404 is `UNAVAILABLE`. At most 20 areas are kept. |
+| Depth | `https://blueintelligence.online/api/depth` | Approach depth via Blue Intelligence (EMODnet bathymetry cache). The connector does not call EMODnet directly. |
+| AMP | `https://blueintelligence.online/api/landfall/assess` | Nearby ProtectedSeas MPAs via Blue Intelligence `amp_near.items`. A 404 is `UNAVAILABLE`. At most 20 areas are kept. |
 
 `manifest.yml` declares exactly these public egress hosts: `https://api.open-meteo.com`, `https://marine-api.open-meteo.com`, `https://api.blueintelligence.online`, and `https://blueintelligence.online`. Development validation only. It does not declare `www.marineregions.org` or `rest.emodnet-bathymetry.eu`.
