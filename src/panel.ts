@@ -83,22 +83,33 @@ export async function loadPanel(
   marineDeps?: MarineConditionsDeps,
 ): Promise<PanelState> {
   const result = await assessIssue(client, issueRef, now);
-  const graph = await loadGraphContext(graphLookup);
-  const review = await loadIssueReview(client, issueRef);
-  return panelState(
-    result,
-    now,
-    graph,
-    await liveFor(result, liveDeps),
-    review,
-    await blueFor(result, review, blueDeps),
-    await marineFor(result, marineDeps),
-  );
+  const [graph, review] = await Promise.all([
+    loadGraphContext(graphLookup),
+    loadIssueReview(client, issueRef),
+  ]);
+  const [liveConditions, blueIntelligence, marineConditions] = await Promise.all([
+    liveFor(result, liveDeps),
+    blueFor(result, review, blueDeps),
+    marineFor(result, marineDeps),
+  ]);
+  return panelState(result, now, graph, liveConditions, review, blueIntelligence, marineConditions);
 }
 
 export type SavePanelResult =
   | { ok: true; panel: PanelState }
   | { ok: false; problems: string[] };
+
+function savedStopMatches(
+  result: IssueAssessment,
+  expected: { issueId?: unknown; lat?: unknown; lon?: unknown },
+): result is Extract<IssueAssessment, { status: "ASSESSED" }> {
+  return (
+    result.status === "ASSESSED" &&
+    result.issue.id === expected.issueId &&
+    result.fields.stop_lat === expected.lat &&
+    result.fields.stop_lon === expected.lon
+  );
+}
 
 /** Re-read the issue as the viewer. Never send browser-supplied coordinates
  * to the provider or attach a different stop's weather to the open panel. */
@@ -109,12 +120,7 @@ export async function refreshConditions(
   liveDeps: LiveConditionsDeps,
 ): Promise<LiveConditions> {
   const result = await assessIssue(client, issueRef, new Date());
-  if (
-    result.status !== "ASSESSED" ||
-    result.issue.id !== expected.issueId ||
-    result.fields.stop_lat !== expected.lat ||
-    result.fields.stop_lon !== expected.lon
-  ) {
+  if (!savedStopMatches(result, expected)) {
     return {
       status: "UNAVAILABLE",
       source: LIVE_CONDITIONS_SOURCE,
@@ -122,6 +128,22 @@ export async function refreshConditions(
     };
   }
   return liveFor(result, liveDeps);
+}
+
+/** Same saved-stop check as live conditions, then marine waves, depth and AMP. */
+export async function refreshMarineConditions(
+  client: JiraClient,
+  issueRef: string,
+  expected: { issueId?: unknown; lat?: unknown; lon?: unknown },
+  marineDeps?: MarineConditionsDeps,
+): Promise<MarineConditions> {
+  const result = await assessIssue(client, issueRef, new Date());
+  if (!savedStopMatches(result, expected)) {
+    return marineConditionsUnavailable(
+      "The saved stop changed or could not be verified. Reload the issue before retrying.",
+    );
+  }
+  return marineFor(result, marineDeps);
 }
 
 /** Validates and stores the form values on the issue, then returns the refreshed panel. */
@@ -137,19 +159,18 @@ export async function savePanel(
 ): Promise<SavePanelResult> {
   const saved = await saveEvidence(client, issueRef, values, now);
   if (saved.ok) {
-    const graph = await loadGraphContext(graphLookup);
-    const review = await loadIssueReview(client, issueRef);
+    const [graph, review] = await Promise.all([
+      loadGraphContext(graphLookup),
+      loadIssueReview(client, issueRef),
+    ]);
+    const [liveConditions, blueIntelligence, marineConditions] = await Promise.all([
+      liveFor(saved.result, liveDeps),
+      blueFor(saved.result, review, blueDeps),
+      marineFor(saved.result, marineDeps),
+    ]);
     return {
       ok: true,
-      panel: panelState(
-        saved.result,
-        now,
-        graph,
-        await liveFor(saved.result, liveDeps),
-        review,
-        await blueFor(saved.result, review, blueDeps),
-        await marineFor(saved.result, marineDeps),
-      ),
+      panel: panelState(saved.result, now, graph, liveConditions, review, blueIntelligence, marineConditions),
     };
   }
   return {

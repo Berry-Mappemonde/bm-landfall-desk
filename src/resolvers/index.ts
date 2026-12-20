@@ -2,7 +2,7 @@ import Resolver from "@forge/resolver";
 import { createRecommendedSubtask } from "../actions";
 import { asUserGraph } from "../graph";
 import { asUserClient } from "../jira";
-import { loadPanel, refreshConditions, savePanel } from "../panel";
+import { loadPanel, refreshConditions, refreshMarineConditions, savePanel } from "../panel";
 import { prepareTolokaBatch, recordGoldDecision, saveRovoReading, saveSampleReview } from "../review-assessment";
 
 const resolver = new Resolver();
@@ -43,7 +43,12 @@ resolver.define("loadPanel", async (request) => {
 
 resolver.define("refreshConditions", async (request) => {
   const issue = currentIssue(request.context);
-  return refreshConditions(asUserClient(), issue.ref, request.payload ?? {}, {});
+  const expected = request.payload ?? {};
+  const [liveConditions, marineConditions] = await Promise.all([
+    refreshConditions(asUserClient(), issue.ref, expected, {}),
+    refreshMarineConditions(asUserClient(), issue.ref, expected, {}),
+  ]);
+  return { liveConditions, marineConditions };
 });
 
 resolver.define("saveEvidence", async (request) => {

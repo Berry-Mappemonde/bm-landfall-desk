@@ -358,10 +358,16 @@ function ampFromUnknown(value: unknown): NearbyAmp | undefined {
   };
 }
 
+function ampStatusFailed(value: unknown): boolean {
+  if (typeof value !== "string" || value.trim() === "") return false;
+  const status = value.trim().toUpperCase();
+  return status !== "OK" && status !== "AVAILABLE";
+}
+
 function ampNearItems(value: unknown): unknown[] | undefined {
   const ampNear = asRecord(value);
   if (!ampNear) return undefined;
-  if (ampNear.status === "UNAVAILABLE") return undefined;
+  if (ampNear.ok === false || ampStatusFailed(ampNear.status)) return undefined;
   return Array.isArray(ampNear.items) ? ampNear.items : undefined;
 }
 
@@ -370,6 +376,9 @@ function ampRows(body: unknown): unknown[] | undefined {
   const block = asRecord(body);
   if (!block) return undefined;
   const nested = asRecord(block.data);
+  // A failed assess payload must not look like "no nearby MPAs".
+  if (block.ok === false || nested?.ok === false) return undefined;
+  if (ampStatusFailed(block.status) || ampStatusFailed(nested?.status)) return undefined;
   // Public assess payload: data.amp_near?.items (or the same keys at the top level).
   if (block.amp_near !== undefined || nested?.amp_near !== undefined) {
     return ampNearItems(block.amp_near) ?? ampNearItems(nested?.amp_near);

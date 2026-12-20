@@ -21,7 +21,7 @@ import {
   parseMarineWaves,
   type MarineFetch,
 } from "../src/marine-conditions";
-import { loadPanel, savePanel } from "../src/panel";
+import { loadPanel, refreshMarineConditions, savePanel } from "../src/panel";
 import { doc, fakeJira, issueResponse } from "./fake-jira";
 
 vi.mock("@forge/api", () => ({
@@ -244,6 +244,10 @@ describe("marine conditions connector (waves, depth, AMP; context only)", () => 
       ),
     ).toMatchObject({ status: "AVAILABLE", areas: [{ id: "AMP-3", name: "Scandola", distanceKm: 18.2 }] });
     expect(parseMarineAmp({ amp_near: { status: "UNAVAILABLE", items: [] } }, 41.92, 8.74).status).toBe("UNAVAILABLE");
+    expect(parseMarineAmp({ ok: false, amp_near: { status: "OK", items: [] } }, 41.92, 8.74).status).toBe("UNAVAILABLE");
+    expect(parseMarineAmp({ amp_near: { status: "ERROR", items: [] } }, 41.92, 8.74).status).toBe("UNAVAILABLE");
+    expect(parseMarineAmp({ data: { ok: false, amp_near: { items: [] } } }, 41.92, 8.74).status).toBe("UNAVAILABLE");
+    expect(parseMarineAmp({ amp_near: { ok: false, items: AMP_BODY.items } }, 41.92, 8.74).status).toBe("UNAVAILABLE");
     expect(parseMarineAmp({ items: AMP_BODY.items }, 41.92, 8.74)).toMatchObject({
       status: "AVAILABLE",
       areas: [{ id: "AMP-1" }, { id: "AMP-2" }],
@@ -456,5 +460,44 @@ describe("marine conditions on the Landfall Desk panel", () => {
       expect(savedFailed.panel.marineConditions.waves.status).toBe("UNAVAILABLE");
       expect(savedFailed.panel.result.status === "ASSESSED" && savedFailed.panel.result.assessment.verdict).toBe("READY");
     }
+  });
+
+  it("refreshes marine conditions for the same saved stop and skips the feed when the stop changed", async () => {
+    const client = assessedIssue();
+    const panel = await loadPanel(client, "LAND-12", NOW);
+    expect(panel.result.status).toBe("ASSESSED");
+    if (panel.result.status !== "ASSESSED") throw new Error("Expected a saved stop");
+    const { issue, fields } = panel.result;
+    const expected = { issueId: issue.id, lat: fields.stop_lat, lon: fields.stop_lon };
+    const seen: string[] = [];
+    const deps = {
+      fetchFn: (async (url, init) => {
+        seen.push(url);
+        return marineFetch(url, init);
+      }) satisfies MarineFetch,
+      now: checked,
+    };
+    const omitted = await refreshMarineConditions(client, "LAND-12", expected);
+    expect(omitted.waves.status).toBe("UNAVAILABLE");
+    expect(seen).toEqual([]);
+
+    const refreshed = await refreshMarineConditions(client, "LAND-12", expected, deps);
+    expect(refreshed.waves).toMatchObject({ status: "AVAILABLE", waveHeightM: 2.36, observedAt: "2026-12-06T09:00:00Z" });
+    expect(refreshed.depth.status).toBe("AVAILABLE");
+    expect(refreshed.amp.status).toBe("AVAILABLE");
+
+    for (const mismatch of [{ issueId: "10002" }, { lat: "12" }, { lon: "0" }]) {
+      const blocked = await refreshMarineConditions(client, "LAND-12", { ...expected, ...mismatch }, deps);
+      expect(blocked.waves.status).toBe("UNAVAILABLE");
+      if (blocked.waves.status === "UNAVAILABLE") {
+        expect(blocked.waves.reason).toContain("Reload");
+      }
+    }
+    expect(seen).toEqual([
+      marineWavesUrl(41.92, 8.74),
+      marineDepthUrl(41.92, 8.74),
+      marineAmpNearUrl(41.92, 8.74),
+    ]);
+    expect(client.calls.every((call) => call.method === "GET")).toBe(true);
   });
 });
