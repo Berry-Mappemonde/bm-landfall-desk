@@ -47,7 +47,7 @@ Issue `LAND-12` whose description holds the Ajaccio example lines (the lines the
     "name": "Ajaccio (Corse)",
     "verdict": "READY",
     "assessmentClock": "2026-12-06",
-    "sensor": {"name": null, "declaredState": null, "state": "unknown", "muted": false, "badge": null, "stale": false, "lastReadingAt": null, "lastReadingAgeHours": null, "detail": "No AIS or live position on this issue; the verdict rests on the record evidence alone."},
+    "sensor": {"name": null, "declaredState": null, "state": "unknown", "muted": false, "badge": null, "stale": false, "lastReadingAt": null, "lastReadingAgeHours": null, "detail": "No sensor evidence on this issue; the verdict rests on the record evidence alone."},
     "thresholds": {"review_gap_km": 1, "block_gap_km": 5, "review_age_days": 180, "block_age_days": 365},
     "gapKm": 0.8047428022398733,
     "gapKmDisplay": "0.8",
@@ -183,7 +183,7 @@ The first source that provides a field wins. The panel reports a count per origi
 | Record extracted at | if record given | ISO instant (`2026-08-26T11:14:21Z`) or calendar day (`2026-08-26` → `2026-08-26T00:00:00Z`) |
 | Record validated | if record given | `yes`/`true`/`oui`/`y`/`1` or `no`/`false`/`non`/`n`/`0` |
 | Review gap km, Block gap km, Review age days, Block age days | no | Verdict thresholds, each optional on its own; a blank field keeps the default (1 km, 5 km, 180 days, 365 days). A set threshold must be a positive finite number (decimal comma accepted), and each review threshold must be less than its block threshold, defaults included. An invalid threshold makes the evidence `INCOMPLETE` with the exact problem; no verdict is computed from it |
-| AIS or live position name, AIS or live position state, AIS or live position last reading at | no | AIS or live position (`live` or `muted`; `muet`, `en ligne` and the alias labels `Sensor reading`, `Sensor name`, `Sensor state` and `Sensor last reading at` are read too). Any of these fields makes the state required; an unusable state or reading time is `INCOMPLETE`. The AIS or live position never changes the verdict: a muted measurement, or one declared live but silent for over 24 hours, sets `assessment.sensor.badge` to `Muted AIS or live position / Prediction Only` (panel lozenge, agent and MCP output alike) and the recommended action says the verdict is a prediction not confirmed by a live AIS or live position reading |
+| AIS or live position name, AIS or live position state, AIS or live position last reading at | no | AIS or live position (`live` or `muted`; `muet`, `en ligne` and the alias labels `Sensor reading`, `Sensor name`, `Sensor state` and `Sensor last reading at` are read too). Any of these fields makes the state required; an unusable state or reading time is `INCOMPLETE`. The sensor never changes the verdict: a muted sensor, or one declared live but silent for over 24 hours, sets `assessment.sensor.badge` to `Muted Sensor / Prediction Only` (panel lozenge, agent and MCP output alike) and the recommended action says the verdict is a prediction not confirmed by a live reading |
 | Port citation URLs | no | Background pages only. An entry is `URL` or `URL \| title`; entries are separated by ` \|\| `. Only the first ` \| ` separates the URL, so a title may contain ` \| `. A field with no ` \| ` is read as space-separated URLs. The record URL is the verdict source and is not listed again |
 
 ---
@@ -246,7 +246,7 @@ Exposed to custom agents in Rovo Studio.
 
 ```bash
 npm ci
-npm test          # vitest run — 216 tests passed, 19 files
+npm test          # vitest run
 npm run typecheck # tsc --noEmit — exits 0
 ```
 
@@ -257,7 +257,7 @@ The test suite covers:
 - Arbitrary-input assessment (300 pseudo-random inputs vs PICO evaluator)
 - Rovo action against a fake Jira client (issue reads, examples, incomplete, error)
 - Subtask idempotency and seed function
-- Muted AIS or live position badge, example escales, and the live-conditions connector against a fake fetch
+- Muted-sensor badge, example escales, and the live-conditions connector against a fake fetch
 - Blue Intelligence review routing, fail-closed agreement, Toloka export with no spend, and human Gold recording (`tests/review.test.ts`)
 - Blue Intelligence connector against a fake fetch (`tests/blue-intelligence.test.ts`)
 - Manifest validation
@@ -276,7 +276,7 @@ The test suite covers:
 | `src/domain/thresholds.ts` | Default verdict thresholds, their labels and validation |
 | `src/domain/types.ts` | Shared TypeScript types (`Assessment`, `PortCitation`, `VerdictSource`, `Verdict`, `ReasonCode`, ...) |
 | `src/domain/cases.ts` | Built-in examples (bundle cases + example escales) and bundle clock |
-| `src/domain/sensor.ts` | AIS or live position standing and the Muted AIS or live position / Prediction Only badge |
+| `src/domain/sensor.ts` | Sensor standing and the Muted Sensor / Prediction Only badge |
 | `src/live-conditions.ts` | Live-conditions connector (Open-Meteo) with offline fallback |
 | `src/actions.ts` | Idempotent subtask creation (panel button only, not the action) |
 | `manifest.yml` | `action` module, `rovo:agent`, `rovo:mcp`, `app.rovo` metadata |

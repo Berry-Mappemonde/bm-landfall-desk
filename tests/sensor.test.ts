@@ -41,9 +41,8 @@ function assess(fields: EvidenceFields) {
 }
 
 describe("muted sensor badge", () => {
-  it("names AIS or live position in the sensor fields and the muted badge", () => {
-    expect(MUTED_SENSOR_BADGE).toBe("Muted AIS or live position / Prediction Only");
-    expect(MUTED_SENSOR_BADGE).toContain("AIS or live position");
+  it("names AIS or live position in the sensor fields and keeps the muted badge from main", () => {
+    expect(MUTED_SENSOR_BADGE).toBe("Muted Sensor / Prediction Only");
     expect(SENSOR_FIELD_LABELS).toEqual({
       sensor_name: "AIS or live position name",
       sensor_state: "AIS or live position state",
@@ -54,7 +53,6 @@ describe("muted sensor badge", () => {
     expect(EVIDENCE_FIELD_LABELS.sensor_last_reading_at).toBe(SENSOR_FIELD_LABELS.sensor_last_reading_at);
     const muted = assess({ ...READY_FIELDS, sensor_state: "muted" });
     expect(muted.sensor.badge).toBe(MUTED_SENSOR_BADGE);
-    expect(muted.sensor.detail).toContain("AIS or live position");
     expect(muted.verdict).toBe("READY");
   });
 
@@ -233,6 +231,6 @@ describe("muted sensor badge", () => {
     const frontend = readFileSync("src/frontend/index.tsx", "utf8");
     expect(frontend).toContain("assessment.sensor.badge");
     expect(frontend).toContain("AIS or live position");
-    expect(readFileSync("manifest.yml", "utf8")).toContain("Muted AIS or live position / Prediction");
+    expect(readFileSync("manifest.yml", "utf8")).toContain("Muted Sensor / Prediction");
   });
 });

@@ -82,9 +82,9 @@ async function ensureSubtask(
  * Creates the recommended follow-up subtask for the issue the panel is open on.
  * The verdict is recomputed here from the issue, as the current user; nothing is taken from the browser.
  * One verdict subtask per parent issue and verdict, keyed in Forge KVS.
- * A READY verdict has nothing to follow up unless the AIS or live position is muted.
- * A muted AIS or live position also creates one human-verification subtask per parent issue,
- * including when the verdict is READY. The PICO verdict is not changed.
+ * A READY verdict has nothing to follow up, even when the sensor is muted.
+ * When the verdict is not READY and the sensor is muted, one human-verification
+ * subtask is also created. The PICO verdict is not changed.
  */
 export async function createRecommendedSubtask(
   input: { parentIssueId: string },
@@ -105,8 +105,7 @@ export async function createRecommendedSubtask(
     throw new Error("The landfall evidence on this issue is incomplete. Complete it before creating a subtask.");
   }
   const { assessment, issue } = result;
-  const muted = assessment.sensor.muted;
-  if (assessment.verdict === "READY" && !muted) {
+  if (assessment.verdict === "READY") {
     throw new Error("The verdict is READY. There is nothing to follow up.");
   }
 
@@ -121,24 +120,19 @@ export async function createRecommendedSubtask(
   }
 
   const verdictLabel = assertLabel(assessment.verdict.toLowerCase().replace(/_/g, "-"));
-  let created = false;
-  let record: SubtaskRecord | undefined;
-  if (assessment.verdict !== "READY") {
-    const followUp = await ensureSubtask(client, store, {
-      parentIssueId,
-      projectKey,
-      subtaskTypeId: subtaskType.id,
-      idempotencyKey: `bm.landfall.subtask.${parentIssueId}.${verdictLabel}`,
-      summary: `[Landfall ${assessment.verdict}] ${assessment.name}`,
-      labels: ["bm-landfall-subtask", `landfall-${verdictLabel}`],
-      description: `${assessment.recommendedAction} Assessment clock ${assessment.assessmentClock}. Verdict ${assessment.verdict}. Parent ${issue.key}.`,
-      verdict: assessment.verdict,
-    });
-    created = followUp.created;
-    record = followUp.record;
-  }
+  const followUp = await ensureSubtask(client, store, {
+    parentIssueId,
+    projectKey,
+    subtaskTypeId: subtaskType.id,
+    idempotencyKey: `bm.landfall.subtask.${parentIssueId}.${verdictLabel}`,
+    summary: `[Landfall ${assessment.verdict}] ${assessment.name}`,
+    labels: ["bm-landfall-subtask", `landfall-${verdictLabel}`],
+    description: `${assessment.recommendedAction} Assessment clock ${assessment.assessmentClock}. Verdict ${assessment.verdict}. Parent ${issue.key}.`,
+    verdict: assessment.verdict,
+  });
 
-  if (muted) {
+  let created = followUp.created;
+  if (assessment.sensor.muted) {
     const check = await ensureSubtask(client, store, {
       parentIssueId,
       projectKey,
@@ -146,15 +140,11 @@ export async function createRecommendedSubtask(
       idempotencyKey: `bm.landfall.subtask.${parentIssueId}.${assertLabel("human-verification")}`,
       summary: `[Landfall human verification] ${assessment.name}`,
       labels: ["bm-landfall-subtask", "landfall-human-verification"],
-      description: `${MUTED_SENSOR_BADGE}. The AIS or live position on this issue has no usable live measurement, so a person must verify this landfall. Assessment clock ${assessment.assessmentClock}. Verdict ${assessment.verdict}. Parent ${issue.key}.`,
+      description: `${MUTED_SENSOR_BADGE}. The sensor on this issue has no usable live measurement, so a person must verify this landfall. Assessment clock ${assessment.assessmentClock}. Verdict ${assessment.verdict}. Parent ${issue.key}.`,
       verdict: "HUMAN_VERIFICATION",
     });
     created = created || check.created;
-    record = record ?? check.record;
   }
 
-  if (!record) {
-    throw new Error("The verdict is READY. There is nothing to follow up.");
-  }
-  return { created, record };
+  return { created, record: followUp.record };
 }

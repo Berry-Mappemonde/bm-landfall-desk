@@ -252,9 +252,9 @@ const App = () => {
             {panel.defaultThresholds.review_age_days} days, block age{" "}
             {panel.defaultThresholds.block_age_days} days). Each review threshold must stay below its
             block threshold. The AIS or live position fields are optional: declare the AIS or live
-            position as live or muted with its last reading time, and a muted (or long-silent) AIS
-            or live position shows the "Muted AIS or live position / Prediction Only" badge. The
-            AIS or live position never changes the verdict.
+            position as live or muted with its last reading time, and a muted (or long-silent)
+            measurement shows the "Muted Sensor / Prediction Only" badge. The sensor never changes
+            the verdict.
           </Text>
           <Inline space="space.100">
             {panel.examples.map((example) => (
@@ -343,7 +343,7 @@ const AssessmentCard = (props: {
       </Inline>
       {assessment.sensor.declaredState ? (
         <Text>
-          AIS or live position{assessment.sensor.name ? ` ${assessment.sensor.name}` : ""}: {assessment.sensor.state}
+          Sensor{assessment.sensor.name ? ` ${assessment.sensor.name}` : ""}: {assessment.sensor.state}
           {assessment.sensor.lastReadingAt
             ? `, last reading ${assessment.sensor.lastReadingAt}`
             : ", no last reading recorded"}
@@ -395,13 +395,9 @@ const AssessmentCard = (props: {
           </Text>
         ),
       )}
-      {assessment.verdict !== "READY" || assessment.sensor.muted ? (
+      {assessment.verdict !== "READY" ? (
         <Button appearance="primary" isDisabled={props.pendingSubtask} onClick={() => props.onCreateSubtask()}>
-          {props.pendingSubtask
-            ? "Creating…"
-            : assessment.sensor.muted && assessment.verdict === "READY"
-              ? "Create the human verification subtask"
-              : "Create the recommended subtask"}
+          {props.pendingSubtask ? "Creating…" : "Create the recommended subtask"}
         </Button>
       ) : null}
     </Stack>

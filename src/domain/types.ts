@@ -100,7 +100,7 @@ export interface VerdictSource {
   host: string;
 }
 
-/** The AIS or live position declared on the issue, when one is declared. Never a verdict input. */
+/** The local sensor declared on the issue, when one is declared. Never a verdict input. */
 export interface SensorEvidence {
   name?: string;
   state: "live" | "muted";
@@ -111,7 +111,7 @@ export interface SensorEvidence {
 /**
  * How the sensor stands at assessment time. `state` is the effective state:
  * a sensor declared live but silent for over 24 hours counts as muted.
- * `badge` is "Muted AIS or live position / Prediction Only" exactly when `muted` is true.
+ * `badge` is "Muted Sensor / Prediction Only" exactly when `muted` is true.
  */
 export interface SensorStatus {
   name: string | null;
@@ -131,7 +131,7 @@ export interface Assessment {
   name: string;
   verdict: Verdict;
   assessmentClock: string;
-  /** AIS or live position standing and, when muted, the prediction-only badge. Does not change the verdict. */
+  /** Sensor standing and, when muted, the prediction-only badge. Does not change the verdict. */
   sensor: SensorStatus;
   /** The gap and age thresholds this verdict was computed with, defaults included. */
   thresholds: Thresholds;
@@ -217,6 +217,6 @@ export interface LandfallEvidence {
    * an absent threshold keeps its default (`DEFAULT_THRESHOLDS` in `thresholds.ts`).
    */
   thresholds?: Partial<Thresholds>;
-  /** The declared AIS or live position, when the issue carries one. Absent means none declared. */
+  /** The declared local sensor, when the issue carries one. Absent means none declared. */
   sensor?: SensorEvidence;
 }

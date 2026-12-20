@@ -325,7 +325,7 @@ function evidenceSources(evidence: LandfallEvidence): AssessmentSource[] {
   if (evidence.sensor) {
     sources.push({
       id: "sensor",
-      title: evidence.sensor.name ? `AIS or live position ${evidence.sensor.name}` : "AIS or live position",
+      title: evidence.sensor.name ? `Sensor ${evidence.sensor.name}` : "Local sensor",
       detail: `declared ${evidence.sensor.state}; last reading ${evidence.sensor.lastReadingAt ?? "not recorded"}`,
     });
   }

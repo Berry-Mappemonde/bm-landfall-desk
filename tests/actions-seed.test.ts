@@ -104,7 +104,7 @@ describe("createRecommendedSubtask", () => {
     await expect(createRecommendedSubtask({ parentIssueId: "not-an-id" }, { client: subtaskClient([]), store })).rejects.toThrow("numeric");
   });
 
-  it("creates one human-verification subtask when the verdict is READY and the AIS or live position is muted", async () => {
+  it("creates no subtask for a READY issue, even when the AIS or live position is muted", async () => {
     const readyMuted = [
       "Stop latitude: 41.9192",
       "Stop longitude: 8.7386",
@@ -116,33 +116,10 @@ describe("createRecommendedSubtask", () => {
       "Record validated: yes",
       "AIS or live position state: muted",
     ];
-    const store = new Map<string, SubtaskRecord>();
+    const store = { get: async () => undefined, set: async () => undefined };
     const client = subtaskClient(readyMuted, "Ajaccio arrival");
-    const deps = {
-      client,
-      store: { get: async (key: string) => store.get(key), set: async (key: string, value: SubtaskRecord) => void store.set(key, value) },
-      now: () => NOW,
-    };
-    const created = await createRecommendedSubtask({ parentIssueId: "20020" }, deps);
-    expect(created.created).toBe(true);
-    expect(created.record).toMatchObject({
-      issueKey: "LAND-21",
-      verdict: "HUMAN_VERIFICATION",
-      parentIssueId: "20020",
-      idempotencyKey: "bm.landfall.subtask.20020.human-verification",
-    });
-    const posts = client.calls.filter((call: RecordedCall) => call.method === "POST" && call.path === "/rest/api/3/issue");
-    expect(posts).toHaveLength(1);
-    const fields = (posts[0].body as { fields: { summary: string; labels: string[]; description: unknown } }).fields;
-    expect(fields.summary).toBe("[Landfall human verification] Ajaccio arrival");
-    expect(fields.labels).toContain("landfall-human-verification");
-    expect(adfToText(fields.description)).toContain("Muted AIS or live position / Prediction Only");
-    expect(adfToText(fields.description)).toContain("Verdict READY");
-
-    const again = await createRecommendedSubtask({ parentIssueId: "20020" }, deps);
-    expect(again.created).toBe(false);
-    expect(again.record.issueKey).toBe("LAND-21");
-    expect(client.calls.filter((call: RecordedCall) => call.method === "POST" && call.path === "/rest/api/3/issue")).toHaveLength(1);
+    await expect(createRecommendedSubtask({ parentIssueId: "20020" }, { client, store, now: () => NOW })).rejects.toThrow("READY");
+    expect(client.calls.filter((call: RecordedCall) => call.method === "POST")).toHaveLength(0);
   });
 
   it("still refuses a READY issue whose AIS or live position is live", async () => {
