@@ -110,6 +110,6 @@ At assessment time on a real issue, the Landfall Desk panel fetches runtime mari
 | --- | --- | --- |
 | Waves | `https://marine-api.open-meteo.com/v1/marine` | `wave_height`, `wave_direction`, `wave_period`. Open-Meteo data: CC BY 4.0. Free API for non-commercial use. |
 | Depth | `https://blueintelligence.online/api/depth` | Approach depth via Blue Intelligence (EMODnet bathymetry cache). The connector does not call EMODnet directly. |
-| AMP | `https://blueintelligence.online/api/landfall/assess` | Nearby ProtectedSeas MPAs via Blue Intelligence `amp_near.items`. A 404 is `UNAVAILABLE`. At most 20 areas are kept. |
+| AMP | `https://blueintelligence.online/api/landfall/assess` | Nearby ProtectedSeas MPAs via Blue Intelligence `amp_near.items`. Timeout 4 s. A 404 is `UNAVAILABLE`. At most 20 areas are kept. |
 
 `manifest.yml` declares exactly these public egress hosts: `https://api.open-meteo.com`, `https://marine-api.open-meteo.com`, `https://api.blueintelligence.online`, and `https://blueintelligence.online`. Development validation only. It does not declare `www.marineregions.org` or `rest.emodnet-bathymetry.eu`.

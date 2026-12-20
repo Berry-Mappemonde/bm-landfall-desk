@@ -25,6 +25,11 @@ export const MARINE_WAVES_SOURCE = "Open-Meteo Marine";
 export const MARINE_DEPTH_SOURCE = "Blue Intelligence depth";
 export const MARINE_AMP_SOURCE = "Blue Intelligence AMP";
 export const MARINE_CONDITIONS_TIMEOUT_MS = 2500;
+/**
+ * `/api/landfall/assess` waits on V3 marine, then depth, then AMP. A 2.5 s
+ * budget can expire while Open-Meteo is still answering upstream.
+ */
+export const AMP_CONDITIONS_TIMEOUT_MS = 4000;
 /** Nearby AMP kept after parse. Extra rows from the feed are dropped. */
 export const MARINE_AMP_MAX = 20;
 
@@ -428,13 +433,14 @@ async function loadFeed<T>(
   parse: (body: unknown, latitude: number, longitude: number) => T,
   unavailable: (reason: string) => T,
   labels: { unused: string; http: string; timeout: string; failed: string; notFound?: string },
+  defaultTimeoutMs: number = MARINE_CONDITIONS_TIMEOUT_MS,
 ): Promise<T> {
   const rounded = usableStop(stop.lat, stop.lon);
   if (!rounded) {
     return unavailable(labels.unused);
   }
   const fetchFn = deps.fetchFn ?? defaultFetch();
-  const timeoutMs = deps.timeoutMs ?? MARINE_CONDITIONS_TIMEOUT_MS;
+  const timeoutMs = deps.timeoutMs ?? defaultTimeoutMs;
   return readWithTimeout(
     timeoutMs,
     async (signal) => {
@@ -525,6 +531,7 @@ export async function loadMarineAmp(
       failed: `Nearby AMP are unavailable: the ${MARINE_AMP_SOURCE} request failed.`,
       notFound: `Nearby AMP are unavailable: ${MARINE_AMP_SOURCE} answered 404.`,
     },
+    AMP_CONDITIONS_TIMEOUT_MS,
   );
 }
 

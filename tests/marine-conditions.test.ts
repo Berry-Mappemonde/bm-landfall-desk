@@ -5,8 +5,10 @@ import { assessmentDate, evaluateLandfall } from "../src/domain/evaluator";
 import { landfallCases } from "../src/domain/cases";
 import { fieldsToDescriptionLines } from "../src/domain/evidence";
 import {
+  AMP_CONDITIONS_TIMEOUT_MS,
   BLUE_INTELLIGENCE_PUBLIC_HOST,
   MARINE_AMP_MAX,
+  MARINE_CONDITIONS_TIMEOUT_MS,
   MARINE_WAVES_ATTRIBUTION,
   MARINE_WAVES_HOST,
   loadMarineAmp,
@@ -157,6 +159,33 @@ describe("marine conditions connector (waves, depth, AMP; context only)", () => 
     expect(slow.status).toBe("UNAVAILABLE");
     if (slow.status === "UNAVAILABLE") {
       expect(slow.reason).toContain("did not answer within 10 ms");
+    }
+  });
+
+  it("gives the AMP assess call a 4000 ms timeout", async () => {
+    expect(AMP_CONDITIONS_TIMEOUT_MS).toBe(4000);
+    expect(MARINE_CONDITIONS_TIMEOUT_MS).toBe(2500);
+    vi.useFakeTimers();
+    try {
+      let settled = false;
+      const pending = loadMarineAmp(STOP, {
+        fetchFn: () => new Promise(() => {}),
+      }).then((result) => {
+        settled = true;
+        return result;
+      });
+      await vi.advanceTimersByTimeAsync(MARINE_CONDITIONS_TIMEOUT_MS);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(AMP_CONDITIONS_TIMEOUT_MS - MARINE_CONDITIONS_TIMEOUT_MS);
+      const result = await pending;
+      expect(result.status).toBe("UNAVAILABLE");
+      if (result.status === "UNAVAILABLE") {
+        expect(result.reason).toContain("4000 ms");
+        expect(result.reason).toContain("verdict does not depend");
+      }
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
     }
   });
 

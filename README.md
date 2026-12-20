@@ -140,7 +140,7 @@ is corrected. Use an ISO timestamp with a time zone or a calendar day (midnight 
 
 ### Marine conditions connector (does not change the verdict)
 
-On a real issue assessment, the panel also fetches Open-Meteo Marine waves, Blue Intelligence approach depth, and nearby ProtectedSeas MPAs from `https://blueintelligence.online/api/landfall/assess` (`amp_near.items`). Coordinates stay rounded to 2 decimals. A timeout, HTTP error, 404, `ok: false`, or a non-OK AMP status yields `UNAVAILABLE`. The evaluator never reads this context. **Refresh conditions** reloads live and marine feeds together. Open-Meteo Marine data is CC BY 4.0.
+On a real issue assessment, the panel also fetches Open-Meteo Marine waves, Blue Intelligence approach depth, and nearby ProtectedSeas MPAs from `https://blueintelligence.online/api/landfall/assess` (`amp_near.items`). Coordinates stay rounded to 2 decimals. Waves and depth use a 2.5 s timeout; the AMP assess call uses 4 s so a slow upstream Open-Meteo wait inside Blue Intelligence does not mark nearby MPAs `UNAVAILABLE` too early. A timeout, HTTP error, 404, `ok: false`, or a non-OK AMP status yields `UNAVAILABLE`. The evaluator never reads this context. **Refresh conditions** reloads live and marine feeds together. Open-Meteo Marine data is CC BY 4.0.
 
 ### Optional Teamwork Graph context (does not change the verdict)
 
