@@ -8,7 +8,7 @@ describe("Blue Intelligence review routing", () => {
   it("parses the labelled sample review", () => {
     expect(parseReview(SAMPLE_REVIEW).ok).toBe(true);
   });
-  it("routes Rovo/BI disagreement to Toloka without goldifying", () => {
+  it("keeps a disagreement with missing evidence out of Toloka", () => {
     const result = assessReview(SAMPLE_REVIEW);
     expect(result.route).toBe("NEEDS_EVIDENCE");
     expect(result.agreement).toBe(false);
@@ -44,6 +44,7 @@ describe("Blue Intelligence review routing", () => {
   it("keeps split Toloka verdicts in human review", () => {
     const review = {
       ...SAMPLE_REVIEW,
+      rovo: { ...SAMPLE_REVIEW.rovo!, missing: [], verdict: SAMPLE_REVIEW.biVerdict },
       toloka: {
         status: "verdicts_imported" as const,
         verdicts: [
@@ -59,14 +60,16 @@ describe("Blue Intelligence review routing", () => {
     expect(parsed.ok).toBe(false);
   });
   it("prepares a Toloka export with no campaign and no spend", () => {
-    const exported = tolokaExport(SAMPLE_REVIEW);
-    expect(exported.campaignLaunched).toBe(false);
-    expect(exported.spendApproved).toBe(false);
+    expect(tolokaExport(SAMPLE_REVIEW)).toBeNull();
+    const prepared = { ...SAMPLE_REVIEW, toloka: { status: "batch_prepared" as const } };
+    expect(tolokaExport(prepared)).toBeNull();
+    const exported = tolokaExport({ ...prepared, rovo: { ...prepared.rovo!, missing: [] } });
+    expect(exported).toMatchObject({ campaignLaunched: false, spendApproved: false });
   });
 });
 
 describe("review issue property", () => {
-  it("loads, prepares a batch and records a human Gold decision", async () => {
+  it("keeps the sample blocked and prepares a batch only for complete disagreement", async () => {
     let stored: unknown;
     const client = fakeJira([
       (call) => {
@@ -82,10 +85,16 @@ describe("review issue property", () => {
     ]);
     expect((await loadIssueReview(client, "LAND-12")).status).toBe("NOT_PRESENT");
     expect((await saveSampleReview(client, "LAND-12")).status).toBe("ASSESSED");
-    const prepared = await prepareTolokaBatch(client, "LAND-12", SAMPLE_REVIEW);
+    expect((await prepareTolokaBatch(client, "LAND-12", SAMPLE_REVIEW)).status).toBe("REFUSED");
+    const complete = { ...SAMPLE_REVIEW, rovo: { ...SAMPLE_REVIEW.rovo!, missing: [] } };
+    stored = complete;
+    const prepared = await prepareTolokaBatch(client, "LAND-12", complete);
     expect(prepared.status === "ASSESSED" && prepared.tolokaStatusLabel).toBe("Batch prepared (export)");
+    expect(prepared.status === "ASSESSED" && prepared.tolokaExport).toMatchObject({ spendApproved: false });
+    const ready = { ...complete, biVerdict: "confirmed" as const };
+    stored = ready;
     const gold = await recordGoldDecision(client, "LAND-12", "confirmed", new Date("2026-12-20T12:00:00Z"),
-      prepared.status === "ASSESSED" && prepared.review, "  Checked the cited registry.  ");
+      ready, "  Checked the cited registry.  ");
     expect(gold.status === "ASSESSED" && gold.route).toBe("GOLD_DECIDED");
     expect(gold.status === "ASSESSED" && gold.review.gold.note).toBe("Checked the cited registry.");
   });

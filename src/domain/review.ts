@@ -1,3 +1,5 @@
+import { validateReading } from "./rovo-reading";
+
 export const REVIEW_PROPERTY_KEY = "bm.blueintelligence.review";
 export const REVIEW_PROPERTY_SCHEMA = "bm.blueintelligence.review/v1";
 
@@ -143,16 +145,9 @@ export function parseReview(value: unknown): ReviewParse {
     root.readerIndependence === "independent" || root.readerIndependence === "same_model"
       ? root.readerIndependence
       : "unknown";
-  const rovoRaw = record(root.rovo);
-  const rovoVerdict = verdict(rovoRaw?.verdict);
-  const rovo = rovoRaw && rovoVerdict && text(rovoRaw.rationale)
-    ? {
-        verdict: rovoVerdict,
-        rationale: text(rovoRaw.rationale)!,
-        citedEvidence: strings(rovoRaw.citedEvidence),
-        missing: strings(rovoRaw.missing),
-      }
-    : undefined;
+  const reading = root.rovo == null ? undefined : validateReading(root.rovo, evidence);
+  if (reading && !reading.ok) problems.push(reading.reason);
+  const rovo = reading?.ok ? reading.reading : undefined;
   const tolokaRaw = record(root.toloka);
   const tolokaStatus: TolokaStatus =
     tolokaRaw?.status === "batch_prepared" ||
@@ -160,6 +155,9 @@ export function parseReview(value: unknown): ReviewParse {
     tolokaRaw?.status === "verdicts_imported"
       ? tolokaRaw.status
       : "not_prepared";
+  if (root.toloka !== undefined && tolokaRaw?.status !== tolokaStatus) {
+    problems.push("Unknown Toloka status. Check the saved review before preparing a batch.");
+  }
   const verdictsRaw = Array.isArray(tolokaRaw?.verdicts) ? tolokaRaw.verdicts : [];
   const verdicts = verdictsRaw.flatMap((item) => {
     const v = record(item);
@@ -170,6 +168,9 @@ export function parseReview(value: unknown): ReviewParse {
   const goldRaw = record(root.gold);
   const goldDecision: GoldDecision =
     goldRaw?.decision === "confirmed" || goldRaw?.decision === "rejected" ? goldRaw.decision : "pending";
+  if (root.gold !== undefined && goldRaw?.decision !== goldDecision) {
+    problems.push("Unknown Gold decision. Check the saved review before continuing.");
+  }
   if (problems.length > 0 || !portId || !portName || lat === undefined || lon === undefined || !tier || !biVerdict) {
     return { ok: false, problems };
   }
@@ -221,7 +222,7 @@ export function assessReview(review: BlueIntelligenceReview): ReviewAssessment {
   } else if (!review.rovo) {
     route = "ROVO_FIRST";
     recommendedAction = "Ask Rovo to adjudicate first from the cited evidence, naming what is missing. Rovo never goldifies.";
-  } else if (review.rovo.missing.length > 0 && review.toloka.status === "not_prepared") {
+  } else if (review.rovo.missing.length > 0) {
     route = "NEEDS_EVIDENCE";
     recommendedAction = `Collect the missing evidence first: ${review.rovo.missing.join("; ")}`;
   } else if (agreement !== true) {
@@ -237,9 +238,16 @@ export function assessReview(review: BlueIntelligenceReview): ReviewAssessment {
   const splitToloka =
     review.toloka.verdicts !== undefined &&
     new Set(review.toloka.verdicts.filter((v) => v.count > 0).map((v) => v.verdict)).size > 1;
-  if (splitToloka && review.gold.decision === "pending") {
+  if (splitToloka && (route === "READY_FOR_GOLD" || route === "TOLOKA_REVIEW")) {
     route = "TOLOKA_REVIEW";
-    recommendedAction = "Toloka verdicts are split. A human Gold decision must weigh the cited evidence; nothing auto-goldifies.";
+    recommendedAction = "Toloka verdicts are split. Resolve the disagreement with the evidence owner before recording Gold.";
+  }
+  if (route === "TOLOKA_REVIEW" && !splitToloka && review.toloka.status !== "not_prepared") {
+    recommendedAction = {
+      batch_prepared: "Export prepared. Check the batch before any external run.",
+      awaiting_world_run: "Await the world run. No new export is needed.",
+      verdicts_imported: "Review imported verdicts with the evidence. They cannot grant Gold.",
+    }[review.toloka.status];
   }
   return {
     status: "ASSESSED",
@@ -253,7 +261,8 @@ export function assessReview(review: BlueIntelligenceReview): ReviewAssessment {
 }
 
 /** Export shape for a Toloka batch. Hidden controls are deliberately absent from Jira-visible fields. */
-export function tolokaExport(review: BlueIntelligenceReview): Record<string, unknown> {
+export function tolokaExport(review: BlueIntelligenceReview): Record<string, unknown> | null {
+  if (review.toloka.status !== "batch_prepared" || assessReview(review).route !== "TOLOKA_REVIEW") return null;
   return {
     schema: "bm.toloka-export/v1",
     spendApproved: false,

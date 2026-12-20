@@ -32,6 +32,35 @@ or readiness. A missing zone record cannot establish high seas.
 An empty search and an unusable response have different messages. When only
 some records are usable, the panel reports how many were skipped.
 
+## First reading on an issue
+
+Use an existing non-sample `bm.blueintelligence.review/v1` property. The
+public fields remain `port`, `tier`, `biVerdict` and `evidence`. The labelled
+sample already has a reading and an evidence gap. It cannot demonstrate
+the first-reading handoff.
+
+1. At `ROVO_FIRST`, ask Landfall Desk to review the doubtful port on the
+   current issue. The read-only `assess-port` action returns the saved
+   evidence. It never creates a reading or writes to Jira.
+2. If the agent can assess it, copy only its JSON reply into **Rovo reply**.
+   Check the source conversation, issue, port, verdict, rationale, citations
+   and gaps against the excerpts. A paste cannot authenticate its author.
+   If there is no genuine reply, stop here.
+3. Choose **Save reviewed reading**. The resolver rereads the property and
+   checks the issue key, port ID and evidence titles. The reply must contain
+   exactly `issueKey`, `portId`, `verdict`, `rationale`, `citedEvidence` and
+   `missing`. The last two are arrays. Every cited title must identify one
+   saved excerpt. Use an empty missing list only for a gap-free reading.
+   Only the four reading fields are saved under `rovo`. The issue and port
+   identifiers are checks. The reply cannot set reader independence.
+4. Check the refreshed route. A new reading cannot replace a saved one.
+   If evidence is missing or the saved state is invalid, ask the property
+   owner to update the source review and reload. Editing the separate
+   landfall form will not resolve a review gap.
+
+This manual handoff needs verification with a real Rovo reply and an
+authorized test Jira issue before claiming a live round trip.
+
 ## Routing rules
 
 - No Rovo reading yet: `ROVO_FIRST`.
@@ -43,6 +72,13 @@ some records are usable, the panel reports how many were skipped.
 - Independent agreement: `READY_FOR_GOLD`.
 - Gold is recorded only by a human in the panel. Rovo never goldifies.
   Toloka never goldifies.
+
+The panel and the resolver both enforce the route. Pending reviews need
+a reading and complete evidence even if a batch or split votes already
+exist. Only `TOLOKA_REVIEW` with status `not_prepared` permits preparation.
+An export is returned only for a prepared batch on that route. Only
+`READY_FOR_GOLD` permits a human decision. Imported votes alone do not
+unlock Gold.
 
 ## Toloka boundary
 
@@ -63,8 +99,8 @@ align the Marketplace listing before claiming it.
 
 ## Reviewing a decision in Jira
 
-Choose **Confirm Gold** or **Reject Gold** to preview the port, decision and
-missing evidence. Add an optional note (up to 500 characters). **Cancel**
+At **READY_FOR_GOLD**, choose **Confirm Gold** or **Reject Gold** to
+preview the port and decision. Add an optional note (up to 500 characters). **Cancel**
 discards the preview. Only the Record button submits it. Notes are saved on
 the issue and visible to readers of the review property.
 
