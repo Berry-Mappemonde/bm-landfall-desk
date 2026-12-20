@@ -26,7 +26,7 @@ interface Manifest {
     function: Array<{ key: string; handler: string }>;
   };
   resources: Array<{ key: string; path: string }>;
-  permissions: { scopes: string[] };
+  permissions: { scopes: string[]; external?: { fetch?: { backend?: Array<{ address: string }> } } };
   app: { rovo?: { tag: string; description: string; keywords: string[] } };
 }
 
@@ -42,7 +42,7 @@ describe("manifest.yml", () => {
     expect(manifest.modules["rovo:mcp"]).toHaveLength(1);
     const mcp = manifest.modules["rovo:mcp"][0];
     expect(mcp.name.length).toBeLessThanOrEqual(30);
-    expect(mcp.tools).toEqual(["assess-landfall"]);
+    expect(mcp.tools).toEqual(["assess-landfall", "assess-port"]);
     for (const tool of mcp.tools) {
       const action = manifest.modules.action.find((a) => a.key === tool);
       expect(action?.actionVerb).toBe("GET");
@@ -71,6 +71,14 @@ describe("manifest.yml", () => {
       expect(existsSync(`${resource!.path}/${match![2]}`)).toBe(true);
     }
     expect(agent.actions).toEqual(manifest.modules["rovo:mcp"][0].tools);
+  });
+
+  it("declares exact public egress hosts only, with no Toloka egress", () => {
+    const hosts = (manifest.permissions.external?.fetch?.backend ?? []).map((entry) => entry.address).sort();
+    expect(hosts).toEqual([
+      "https://api.blueintelligence.online",
+      "https://api.open-meteo.com",
+    ]);
   });
 
   it("requests only Jira work, app storage, and the two Teamwork Graph read scopes the curated query needs", () => {
