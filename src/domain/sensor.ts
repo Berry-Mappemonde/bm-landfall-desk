@@ -1,4 +1,5 @@
 import type { SensorEvidence, SensorStatus } from "./types";
+import { readingTimeMs } from "./reading-time";
 
 /**
  * The local sensor attached to a landfall (for example a harbour tide gauge or
@@ -61,19 +62,20 @@ export function assessSensor(sensor: SensorEvidence | undefined, now: Date): Sen
   const name = sensor.name?.trim() ? sensor.name.trim() : null;
   const label = name ? `Sensor ${name}` : "The sensor";
   const lastReadingAt = sensor.lastReadingAt ?? null;
-  const lastReadingMs = lastReadingAt === null ? null : Date.parse(lastReadingAt);
+  const lastReadingMs = lastReadingAt === null ? null : readingTimeMs(lastReadingAt);
   const rawAgeHours =
     lastReadingMs === null || !Number.isFinite(lastReadingMs)
       ? null
       : (now.getTime() - lastReadingMs) / 3_600_000;
-  const ageHours = rawAgeHours === null ? null : Math.round(rawAgeHours * 10) / 10;
+  const future = rawAgeHours !== null && rawAgeHours < 0;
+  const ageHours = rawAgeHours === null || future ? null : Math.round(rawAgeHours * 10) / 10;
   const lastReadingText =
     lastReadingAt === null
       ? "no last reading is recorded"
-      : ageHours === null
-        ? `its last reading time "${lastReadingAt}" is not a usable instant`
-        : ageHours < 0
-          ? `its last reading ${lastReadingAt} is after the assessment clock`
+      : future
+        ? `its last reading ${lastReadingAt} is after the assessment clock`
+        : ageHours === null
+          ? `its last reading time "${lastReadingAt}" is not a usable instant`
           : `its last reading was ${lastReadingAt} (${ageHours} hours before the assessment clock)`;
 
   const unusableReading = lastReadingAt !== null && ageHours === null;

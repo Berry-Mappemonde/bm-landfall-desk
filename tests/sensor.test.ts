@@ -83,6 +83,28 @@ describe("muted sensor badge", () => {
     expect(justFresh).toMatchObject({ state: "live", muted: false, badge: null });
   });
 
+  it("never treats a future timestamp as a live confirmation, even before rounding", () => {
+    const future = assess({
+      ...READY_FIELDS,
+      sensor_state: "live",
+      sensor_last_reading_at: "2026-12-06T01:00:01+01:00",
+    });
+    expect(future.sensor).toMatchObject({ muted: true, stale: false, badge: MUTED_SENSOR_BADGE });
+    expect(future.sensor.detail).toContain("after the assessment clock");
+    expect(future.verdict).toBe(assess(READY_FIELDS).verdict);
+    expect(assessSensor({ state: "live", lastReadingAt: NOW.toISOString() }, NOW).muted).toBe(false);
+  });
+
+  it("rejects ambiguous or impossible readings and accepts a real leap day", () => {
+    const parse = (value: string) => parseEvidence({
+      ...READY_FIELDS, sensor_state: "live", sensor_last_reading_at: value,
+    });
+    for (const bad of ["0", "2026-02-29", "2026-12-01T22:00", "2026-12-01T24:00Z"]) {
+      expect(parse(bad).ok).toBe(false);
+    }
+    expect(parse("2024-02-29").ok).toBe(true);
+  });
+
   it("badges a muted sensor even with no last reading recorded", () => {
     const muted = assess({ ...READY_FIELDS, sensor_state: "muet" });
     expect(muted.sensor.badge).toBe(MUTED_SENSOR_BADGE);
