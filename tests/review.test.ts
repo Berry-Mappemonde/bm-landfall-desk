@@ -82,10 +82,12 @@ describe("review issue property", () => {
     ]);
     expect((await loadIssueReview(client, "LAND-12")).status).toBe("NOT_PRESENT");
     expect((await saveSampleReview(client, "LAND-12")).status).toBe("ASSESSED");
-    const prepared = await prepareTolokaBatch(client, "LAND-12");
+    const prepared = await prepareTolokaBatch(client, "LAND-12", SAMPLE_REVIEW);
     expect(prepared.status === "ASSESSED" && prepared.tolokaStatusLabel).toBe("Batch prepared (export)");
-    const gold = await recordGoldDecision(client, "LAND-12", "confirmed", new Date("2026-12-20T12:00:00Z"));
+    const gold = await recordGoldDecision(client, "LAND-12", "confirmed", new Date("2026-12-20T12:00:00Z"),
+      prepared.status === "ASSESSED" && prepared.review, "  Checked the cited registry.  ");
     expect(gold.status === "ASSESSED" && gold.route).toBe("GOLD_DECIDED");
+    expect(gold.status === "ASSESSED" && gold.review.gold.note).toBe("Checked the cited registry.");
   });
   it("assess-port sample is read-only and labelled", async () => {
     const result = (await runReviewAssessment(
