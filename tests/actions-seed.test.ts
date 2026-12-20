@@ -200,19 +200,20 @@ describe("createRecommendedSubtask", () => {
     };
     store.set("bm.landfall.subtask.20020.blocked", {
       parentIssueId: "20020",
-      issueId: "20021",
-      issueKey: "LAND-21",
+      issueId: "20099",
+      issueKey: "LAND-99",
       verdict: "BLOCKED",
       idempotencyKey: "bm.landfall.subtask.20020.blocked",
     });
     const created = await createRecommendedSubtask({ parentIssueId: "20020" }, deps);
     expect(created.created).toBe(true);
-    expect(created.record.issueKey).toBe("LAND-21");
+    expect(created.record.issueKey).toBe("LAND-99");
     expect(created.humanVerification?.issueKey).toBe("LAND-21");
     expect(created.createdRecords.map((record) => record.idempotencyKey)).toEqual([
       "bm.landfall.subtask.20020.human-verification",
     ]);
-    expect(created.existingRecords.map((record) => record.issueKey)).toEqual(["LAND-21"]);
+    expect(created.createdRecords.map((record) => record.issueKey)).toEqual(["LAND-21"]);
+    expect(created.existingRecords.map((record) => record.issueKey)).toEqual(["LAND-99"]);
     expect(client.calls.filter((call: RecordedCall) => call.method === "POST" && call.path === "/rest/api/3/issue")).toHaveLength(1);
   });
 
@@ -242,6 +243,8 @@ describe("createRecommendedSubtask", () => {
     expect(created.created).toBe(true);
     expect(created.record.verdict).toBe("NEEDS_REVIEW");
     expect(created.humanVerification?.verdict).toBe("HUMAN_VERIFICATION");
+    expect(created.createdRecords.map((record) => record.issueKey)).toEqual(["LAND-21", "LAND-22"]);
+    expect(created.existingRecords).toEqual([]);
     expect([...store.keys()].sort()).toEqual([
       "bm.landfall.subtask.20020.human-verification",
       "bm.landfall.subtask.20020.needs-review",
@@ -267,6 +270,8 @@ describe("createRecommendedSubtask", () => {
     expect(created.created).toBe(true);
     expect(created.record.verdict).toBe("BLOCKED");
     expect(created.humanVerification?.idempotencyKey).toBe("bm.landfall.subtask.20020.human-verification");
+    expect(created.createdRecords.map((record) => record.issueKey)).toEqual(["LAND-21", "LAND-22"]);
+    expect(created.existingRecords).toEqual([]);
     expect(client.calls.filter((call: RecordedCall) => call.method === "POST" && call.path === "/rest/api/3/issue")).toHaveLength(2);
   });
 });
