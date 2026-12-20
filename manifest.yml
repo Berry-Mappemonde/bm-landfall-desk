@@ -116,6 +116,9 @@ permissions:
     fetch:
       backend:
         - address: https://api.open-meteo.com
+        - address: https://marine-api.open-meteo.com
+        - address: https://api.blueintelligence.online
+        - address: https://blueintelligence.online
 
 app:
   rovo:
