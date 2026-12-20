@@ -16,11 +16,14 @@ import ForgeReconciler, {
   Stack,
   Text,
   Textfield,
+  TextArea,
   useForm,
   useProductContext,
 } from "@forge/react";
 import { invoke } from "@forge/bridge";
 import type { Assessment, CitationAuthority, Verdict } from "../domain/types";
+import { parseReadingReply } from "../domain/rovo-reading";
+import type { BlueIntelligenceReview } from "../domain/review";
 import type { PanelState } from "../panel";
 
 type FormValues = Record<string, string>;
@@ -145,6 +148,26 @@ const App = () => {
     }
   }
 
+  const [reviewNotice, setReviewNotice] = useState<string | null>(null);
+
+  async function onReviewAction(name: string, payload?: Record<string, unknown>): Promise<void> {
+    setSaving(true);
+    setReviewNotice(null);
+    try {
+      const expected = panel?.review.status === "ASSESSED" ? panel.review.review : undefined;
+      const response = (await invoke(name, { ...payload, expected })) as { panel: PanelState; notice?: string };
+      // Only replace the review and its context. Keep the landfall draft and assessment together.
+      setPanel((current) => current && ({
+        ...current, review: response.panel.review, blueIntelligence: response.panel.blueIntelligence,
+      }));
+      setReviewNotice(response.notice ?? null);
+    } catch {
+      setReviewNotice("Unable to verify this change. Reload the review before trying again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const result = panel?.result;
 
   return (
@@ -196,6 +219,23 @@ const App = () => {
           </Inline>
           <Text>Uses the saved stop. Unsaved edits stay in the form.</Text>
         </Stack>
+      ) : null}
+
+      {reviewNotice ? (
+        <SectionMessage appearance="warning" title="Check the current review">
+          <Text>{reviewNotice}</Text>
+        </SectionMessage>
+      ) : null}
+      {panel ? (
+        <ReviewCard
+          panel={panel}
+          saving={saving}
+          issueRef={issue?.key || issue?.id || ""}
+          onReading={(reply) => onReviewAction("saveRovoReading", { reply })}
+          onSample={() => onReviewAction("saveSampleReview")}
+          onPrepareToloka={() => onReviewAction("prepareTolokaBatch")}
+          onGold={(decision, note) => onReviewAction("recordGoldDecision", { decision, note })}
+        />
       ) : null}
 
       {panel ? <GraphContextCard graph={panel.graph} /> : null}
@@ -364,6 +404,183 @@ const AssessmentCard = (props: {
               : "Create the recommended subtask"}
         </Button>
       ) : null}
+    </Stack>
+  );
+};
+
+const ReadingImport = (props: {
+  issueRef: string;
+  review: BlueIntelligenceReview;
+  saving: boolean;
+  onSave: (reply: string) => Promise<void>;
+}) => {
+  const [reply, setReply] = useState("");
+  const preview = parseReadingReply(reply, props.issueRef, props.review);
+  return (
+    <Stack space="space.100">
+      <Text>
+        Ask the Landfall Desk agent to review {props.issueRef}. Check that its reply is for
+        port {props.review.port.id}. Pasting a reply does not verify its author.
+      </Text>
+      <Label labelFor="rovo-reply">Rovo reply (JSON only)</Label>
+      <TextArea id="rovo-reply" value={reply} isDisabled={props.saving}
+        onChange={(event) => setReply(event.target.value)} />
+      {preview.ok ? (
+        <SectionMessage appearance="information" title="Check the reading before saving">
+          <Text>{preview.reading.verdict} — {preview.reading.rationale}</Text>
+          <Text>Citations: {preview.reading.citedEvidence.join(", ")}</Text>
+          <Text>Missing: {preview.reading.missing.join(", ") || "None listed"}</Text>
+          <Text>Saving adds the reading to this issue. It does not record Gold or start a campaign.</Text>
+        </SectionMessage>
+      ) : reply ? <Text>{preview.reason}</Text> : null}
+      <Inline space="space.100">
+        <Button isDisabled={props.saving || !preview.ok} onClick={() => props.onSave(reply)}>
+          Save reviewed reading
+        </Button>
+        <Button isDisabled={props.saving || !reply} onClick={() => setReply("")}>Clear</Button>
+      </Inline>
+    </Stack>
+  );
+};
+
+const ReviewCard = (props: {
+  issueRef: string;
+  onReading: (reply: string) => Promise<void>;
+  panel: PanelState;
+  saving: boolean;
+  onSample: () => Promise<void>;
+  onPrepareToloka: () => Promise<void>;
+  onGold: (decision: "confirmed" | "rejected", note: string) => Promise<void>;
+}) => {
+  const { review, blueIntelligence } = props.panel;
+  const [choice, setChoice] = useState<{
+    review: PanelState["review"];
+    decision: "confirmed" | "rejected";
+    note: string;
+  } | null>(null);
+  return (
+    <Stack space="space.100">
+      <Heading size="small">Blue Intelligence review</Heading>
+      {review.status === "NOT_PRESENT" ? (
+        <Stack space="space.100">
+          <Text>
+            No doubtful-port review is saved on this issue yet. Load the labelled sample to see why
+            missing evidence blocks the review.
+          </Text>
+          <Button isDisabled={props.saving} onClick={() => props.onSample()}>
+            Load sample Blue Intelligence review
+          </Button>
+        </Stack>
+      ) : null}
+      {review.status === "INCOMPLETE" ? (
+        <SectionMessage appearance="warning" title="Blue Intelligence review incomplete">
+          {review.problems.map((problem) => (
+            <Text key={problem}>{problem}</Text>
+          ))}
+        </SectionMessage>
+      ) : null}
+      {review.status === "ERROR" ? (
+        <SectionMessage appearance="error" title="Blue Intelligence review unavailable">
+          <Text>{review.error}</Text>
+        </SectionMessage>
+      ) : null}
+      {review.status === "ASSESSED" ? (
+        <Stack space="space.100">
+          <Inline space="space.100">
+            <Text>{review.review.port.name}</Text>
+            <Lozenge appearance="inprogress" isBold>{review.route}</Lozenge>
+            {review.review.sample ? <Lozenge appearance="moved" isBold>Sample data</Lozenge> : null}
+          </Inline>
+          <Text>
+            Tier {review.review.tier}. Blue Intelligence: {review.review.biVerdict}.
+            {review.review.rovo ? ` Saved reading: ${review.review.rovo.verdict}.` : " No Rovo reading has been saved."}
+            {` Agreement: ${review.agreement === null ? "not proven" : review.agreement ? "yes" : "no"}.`}
+          </Text>
+          {review.review.doubtReasons.map((reason) => (
+            <Text key={reason}>Doubt: {reason}</Text>
+          ))}
+          {review.review.evidence.map((item) => (
+            <Text key={item.title}>{item.title}: {item.excerpt}</Text>
+          ))}
+          {review.review.rovo ? (
+            <Stack space="space.050">
+              <Text>Saved rationale: {review.review.rovo.rationale}</Text>
+              <Text>Citations: {review.review.rovo.citedEvidence.join(", ")}</Text>
+            </Stack>
+          ) : null}
+          <Text>Toloka: {review.tolokaStatusLabel}. No campaign is launched and no money is spent by this app.</Text>
+          <Text>Gold: {review.review.gold.decision}. Gold is a human decision; Rovo and Toloka never goldify.</Text>
+          <Text>{review.recommendedAction}</Text>
+          {review.review.gold.decision !== "pending" ? (
+            <Stack space="space.100">
+              <Text>Recorded {review.review.gold.decidedAt ?? "(time unavailable)"} by {review.review.gold.decidedByRole ?? "reviewer"}.</Text>
+              {review.review.gold.note ? <Text>{review.review.gold.note}</Text> : null}
+            </Stack>
+          ) : review.route === "ROVO_FIRST" && !review.review.sample && props.issueRef ? (
+            <ReadingImport key={JSON.stringify([props.issueRef, review.review])}
+              issueRef={props.issueRef} review={review.review} saving={props.saving} onSave={props.onReading} />
+          ) : review.route === "TOLOKA_REVIEW" && review.review.toloka.status === "not_prepared" ? (
+            <Button isDisabled={props.saving} onClick={() => props.onPrepareToloka()}>
+              Prepare Toloka batch (export, no spend)
+            </Button>
+          ) : review.route !== "READY_FOR_GOLD" ? null : choice && choice.review === review ? (
+            <Stack space="space.100">
+              <SectionMessage appearance="warning" title="Check your decision">
+                <Text>Record {choice.decision} for {review.review.port.name}? This panel cannot reverse a recorded decision.</Text>
+              </SectionMessage>
+              <Label labelFor="decision-note">Why this decision? (optional, 500 characters)</Label>
+              <Textfield id="decision-note" value={choice.note}
+                onChange={(event) => setChoice({ ...choice, note: event.target.value })} />
+              {choice.note.length > 500 ? <Text>Shorten the note by {choice.note.length - 500} characters.</Text> : null}
+              <Inline space="space.100">
+                <Button appearance="primary" isDisabled={props.saving || choice.note.length > 500}
+                  onClick={() => props.onGold(choice.decision, choice.note)}>
+                  Record {choice.decision}
+                </Button>
+                <Button isDisabled={props.saving} onClick={() => setChoice(null)}>Cancel</Button>
+              </Inline>
+            </Stack>
+          ) : (
+            <Inline space="space.100">
+              <Button isDisabled={props.saving} onClick={() => setChoice({ review, decision: "confirmed", note: "" })}>
+                Confirm Gold
+              </Button>
+              <Button isDisabled={props.saving} onClick={() => setChoice({ review, decision: "rejected", note: "" })}>
+                Reject Gold
+              </Button>
+            </Inline>
+          )}
+        </Stack>
+      ) : null}
+      {blueIntelligence.status === "AVAILABLE" ? (
+        <Stack space="space.100">
+          <Heading size="small">Nearby ports of entry</Heading>
+          <Text>{blueIntelligence.detail}</Text>
+          {blueIntelligence.nearbyPorts.length ? (
+            <Text>Closest first. Distances are approximate, measured from the rounded query point. Zone comparisons use Marine Regions IDs.</Text>
+          ) : <Text>No ports returned within 100 km. This does not rule out an entry point.</Text>}
+          {blueIntelligence.excludedRows > 0 ? (
+            <Text>Skipped {blueIntelligence.excludedRows} duplicate or unusable results.</Text>
+          ) : null}
+          {blueIntelligence.nearbyPorts.map((port) => (
+            <Stack key={JSON.stringify([port.name, port.lat, port.lon])} space="space.050">
+              <Inline space="space.100">
+                <Text>{port.name}{port.countryIso2 ? ` (${port.countryIso2})` : ""}</Text>
+                <Lozenge appearance={port.zoneMatch === "different" ? "inprogress" : "default"}>
+                  {port.zoneMatch === "same" ? "Same zone" : port.zoneMatch === "different" ? "Different zone" : "Zone unverified"}
+                </Lozenge>
+              </Inline>
+              <Text>
+                {port.approximateKm < 0.1 ? "Under 0.1" : port.approximateKm.toFixed(1)} km
+                {port.mrgid ? ` · MRGID ${port.mrgid}` : ""}
+              </Text>
+            </Stack>
+          ))}
+          {blueIntelligence.attribution ? <Text>{blueIntelligence.attribution}</Text> : null}
+        </Stack>
+      ) : (
+        <Text>{blueIntelligence.reason}</Text>
+      )}
     </Stack>
   );
 };

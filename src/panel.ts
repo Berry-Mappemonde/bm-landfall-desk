@@ -4,6 +4,13 @@ import { EVIDENCE_FIELD_KEYS, EVIDENCE_FIELD_LABELS, EVIDENCE_PROPERTY_KEY, type
 import { DEFAULT_THRESHOLDS } from "./domain/thresholds";
 import type { Thresholds } from "./domain/types";
 import { assessIssue, saveEvidence, type IssueAssessment } from "./issue-assessment";
+import {
+  loadBlueIntelligence,
+  BLUE_INTELLIGENCE_SOURCE,
+  type BlueIntelligenceContext,
+  type BlueIntelligenceDeps,
+} from "./blue-intelligence";
+import { loadIssueReview, type IssueReview } from "./review-assessment";
 import { loadGraphContext, type GraphContext, type GraphLookup } from "./graph";
 import type { JiraClient } from "./jira";
 import {
@@ -25,11 +32,15 @@ export interface PanelState {
   graph: GraphContext;
   /** Optional live conditions at the stop (Open-Meteo). Context only, never a verdict input. */
   liveConditions: LiveConditions;
+  /** Blue Intelligence doubtful-port review on this issue, when present. */
+  review: IssueReview;
+  /** Nearby ports / EEZ from the Blue Intelligence partner API. Context only. */
+  blueIntelligence: BlueIntelligenceContext;
 }
 
 const REQUIRED: ReadonlySet<EvidenceFieldKey> = new Set<EvidenceFieldKey>(["stop_lat", "stop_lon"]);
 
-function panelState(result: IssueAssessment, now: Date, graph: GraphContext, liveConditions: LiveConditions): PanelState {
+function panelState(result: IssueAssessment, now: Date, graph: GraphContext, liveConditions: LiveConditions, review: IssueReview, blueIntelligence: BlueIntelligenceContext): PanelState {
   return {
     assessmentClock: formatIsoDay(now),
     result,
@@ -39,6 +50,8 @@ function panelState(result: IssueAssessment, now: Date, graph: GraphContext, liv
     evidenceProperty: EVIDENCE_PROPERTY_KEY,
     graph,
     liveConditions,
+    review,
+    blueIntelligence,
   };
 }
 
@@ -49,10 +62,12 @@ export async function loadPanel(
   now: Date,
   graphLookup?: GraphLookup,
   liveDeps?: LiveConditionsDeps,
+  blueDeps?: BlueIntelligenceDeps,
 ): Promise<PanelState> {
   const result = await assessIssue(client, issueRef, now);
   const graph = await loadGraphContext(graphLookup);
-  return panelState(result, now, graph, await liveFor(result, liveDeps));
+  const review = await loadIssueReview(client, issueRef);
+  return panelState(result, now, graph, await liveFor(result, liveDeps), review, await blueFor(result, review, blueDeps));
 }
 
 export type SavePanelResult =
@@ -91,11 +106,13 @@ export async function savePanel(
   now: Date,
   graphLookup?: GraphLookup,
   liveDeps?: LiveConditionsDeps,
+  blueDeps?: BlueIntelligenceDeps,
 ): Promise<SavePanelResult> {
   const saved = await saveEvidence(client, issueRef, values, now);
   if (saved.ok) {
     const graph = await loadGraphContext(graphLookup);
-    return { ok: true, panel: panelState(saved.result, now, graph, await liveFor(saved.result, liveDeps)) };
+    const review = await loadIssueReview(client, issueRef);
+    return { ok: true, panel: panelState(saved.result, now, graph, await liveFor(saved.result, liveDeps), review, await blueFor(saved.result, review, blueDeps)) };
   }
   return {
     ok: false,
@@ -125,4 +142,31 @@ async function liveFor(
   const lat = Number((result.fields.stop_lat ?? "").replace(",", "."));
   const lon = Number((result.fields.stop_lon ?? "").replace(",", "."));
   return loadLiveConditions({ lat, lon }, liveDeps);
+}
+
+async function blueFor(
+  result: IssueAssessment,
+  review: IssueReview,
+  blueDeps: BlueIntelligenceDeps | undefined,
+): Promise<BlueIntelligenceContext> {
+  if (!blueDeps) {
+    return {
+      status: "UNAVAILABLE",
+      source: BLUE_INTELLIGENCE_SOURCE,
+      reason: "Blue Intelligence context was not requested. The verdict does not depend on this connector.",
+    };
+  }
+  if (review.status === "ASSESSED") {
+    return loadBlueIntelligence({ lat: review.review.port.lat, lon: review.review.port.lon }, blueDeps);
+  }
+  if (result.status === "ASSESSED") {
+    const lat = Number((result.fields.stop_lat ?? "").replace(",", "."));
+    const lon = Number((result.fields.stop_lon ?? "").replace(",", "."));
+    return loadBlueIntelligence({ lat, lon }, blueDeps);
+  }
+  return {
+    status: "UNAVAILABLE",
+    source: BLUE_INTELLIGENCE_SOURCE,
+    reason: "No assessed stop or Blue Intelligence review position is available yet. The verdict does not depend on this connector.",
+  };
 }
