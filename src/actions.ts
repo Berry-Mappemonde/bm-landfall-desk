@@ -23,6 +23,9 @@ export interface SubtaskRecord {
 export interface SubtaskResult {
   created: boolean;
   record: SubtaskRecord;
+  humanVerification?: SubtaskRecord;
+  createdRecords: SubtaskRecord[];
+  existingRecords: SubtaskRecord[];
 }
 
 export interface SubtaskDeps {
@@ -131,7 +134,11 @@ export async function createRecommendedSubtask(
     verdict: assessment.verdict,
   });
 
-  let created = followUp.created;
+  const createdRecords: SubtaskRecord[] = [];
+  const existingRecords: SubtaskRecord[] = [];
+  (followUp.created ? createdRecords : existingRecords).push(followUp.record);
+
+  let humanVerification: SubtaskRecord | undefined;
   if (assessment.sensor.muted) {
     const check = await ensureSubtask(client, store, {
       parentIssueId,
@@ -143,8 +150,15 @@ export async function createRecommendedSubtask(
       description: `${MUTED_SENSOR_BADGE}. The sensor on this issue has no usable live measurement, so a person must verify this landfall. Assessment clock ${assessment.assessmentClock}. Verdict ${assessment.verdict}. Parent ${issue.key}.`,
       verdict: "HUMAN_VERIFICATION",
     });
-    created = created || check.created;
+    humanVerification = check.record;
+    (check.created ? createdRecords : existingRecords).push(check.record);
   }
 
-  return { created, record: followUp.record };
+  return {
+    created: createdRecords.length > 0,
+    record: followUp.record,
+    ...(humanVerification ? { humanVerification } : {}),
+    createdRecords,
+    existingRecords,
+  };
 }

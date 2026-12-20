@@ -46,6 +46,32 @@ interface SubtaskResponse {
   created?: boolean;
   error?: string;
   record?: { issueKey: string };
+  humanVerification?: { issueKey: string };
+  createdRecords?: Array<{ issueKey: string }>;
+  existingRecords?: Array<{ issueKey: string }>;
+}
+
+function subtaskKeys(records: Array<{ issueKey: string }> | undefined): string {
+  return (records ?? []).map((record) => record.issueKey).filter(Boolean).join(" and ");
+}
+
+function subtaskNotice(response: SubtaskResponse): string {
+  const created = subtaskKeys(response.createdRecords);
+  const existing = subtaskKeys(response.existingRecords);
+  if (created || existing) {
+    const parts: string[] = [];
+    if (created) {
+      parts.push(`Subtask ${created} created.`);
+    }
+    if (existing) {
+      parts.push(`Subtask ${existing} already ${existing.includes(" and ") ? "exist" : "exists"}.`);
+    }
+    return parts.join(" ");
+  }
+  if (response.created) {
+    return `Subtask ${response.record?.issueKey ?? ""} created.`;
+  }
+  return `Subtask ${response.record?.issueKey ?? ""} already exists for this verdict.`;
 }
 
 const App = () => {
@@ -136,10 +162,8 @@ const App = () => {
       const response = (await invoke("createSubtask")) as SubtaskResponse;
       if (!response.ok) {
         setNotice(response.error ?? "Subtask creation failed.");
-      } else if (response.created) {
-        setNotice(`Subtask ${response.record?.issueKey ?? ""} created.`);
       } else {
-        setNotice(`Subtask ${response.record?.issueKey ?? ""} already exists for this verdict.`);
+        setNotice(subtaskNotice(response));
       }
     } catch {
       setNotice("Subtask creation failed.");
