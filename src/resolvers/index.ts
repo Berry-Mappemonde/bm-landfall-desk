@@ -2,7 +2,7 @@ import Resolver from "@forge/resolver";
 import { createRecommendedSubtask } from "../actions";
 import { asUserGraph } from "../graph";
 import { asUserClient } from "../jira";
-import { loadPanel, savePanel } from "../panel";
+import { loadPanel, refreshConditions, savePanel } from "../panel";
 
 const resolver = new Resolver();
 
@@ -38,6 +38,11 @@ function graphLookup(issue: { id: string; cloudId?: string }) {
 resolver.define("loadPanel", async (request) => {
   const issue = currentIssue(request.context);
   return loadPanel(asUserClient(), issue.ref, new Date(), graphLookup(issue), {});
+});
+
+resolver.define("refreshConditions", async (request) => {
+  const issue = currentIssue(request.context);
+  return refreshConditions(asUserClient(), issue.ref, request.payload ?? {}, {});
 });
 
 resolver.define("saveEvidence", async (request) => {

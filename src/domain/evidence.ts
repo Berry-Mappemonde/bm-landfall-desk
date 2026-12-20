@@ -7,6 +7,7 @@ import {
   type ThresholdKey,
 } from "./thresholds";
 import { parseSensorState, SENSOR_FIELD_LABELS } from "./sensor";
+import { readingTimeMs } from "./reading-time";
 import type { LandfallCase, LandfallEvidence, SensorEvidence, Thresholds } from "./types";
 
 /**
@@ -437,10 +438,10 @@ export function parseEvidence(fields: EvidenceFields, defaults: { stopName?: str
       if (/^\d{4}-\d{2}-\d{2}$/.test(lastReadingAt)) {
         lastReadingAt = `${lastReadingAt}T00:00:00Z`;
       }
-      if (!Number.isFinite(Date.parse(lastReadingAt))) {
+      if (!Number.isFinite(readingTimeMs(lastReadingAt))) {
         need(
           "sensor_last_reading_at",
-          `${EVIDENCE_FIELD_LABELS.sensor_last_reading_at} must be an ISO instant or a calendar day, got "${fields.sensor_last_reading_at}".`,
+          `${EVIDENCE_FIELD_LABELS.sensor_last_reading_at} must be an ISO instant with a time zone or a calendar day, got "${fields.sensor_last_reading_at}".`,
         );
         lastReadingAt = undefined;
       }

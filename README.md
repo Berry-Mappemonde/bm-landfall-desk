@@ -44,7 +44,7 @@ npm run typecheck
 
 Node.js 22 or newer (`package.json` `engines`, and `app.runtime.name: nodejs22.x` in `manifest.yml`). No Atlassian account, no Forge CLI, and no network beyond `npm install` are required for this path.
 
-`npm test` is `vitest run`. On this tree it reports **137 tests passed, 11 files**. `npm run typecheck` is `tsc --noEmit` and exits 0. `npm run test:watch` is the same suite under `vitest` (watch mode). There is no other npm script.
+`npm test` is `vitest run`. On this tree it reports **142 tests passed, 11 files**. `npm run typecheck` is `tsc --noEmit` and exits 0. `npm run test:watch` is the same suite under `vitest` (watch mode). There is no other npm script.
 
 The tests run the PICO vectors, the parsing of fields, description and property, the assessment of arbitrary inputs (including 300 pseudo-random ones checked against the PICO evaluator), the configurable thresholds (defaults unchanged, custom thresholds changing a verdict, invalid thresholds rejected, field and description round-trip), the muted-sensor badge (declared muted, declared live but silent over 24 hours, verdict unchanged), the example escales, the live-conditions connector against a fake fetch (success, HTTP error, offline, timeout, malformed body, verdict identical with and without the feed), port citation ranking, the verdict source, the panel and the Rovo action against a fake Jira client, the subtask and seed flows, and the manifest.
 
@@ -121,6 +121,14 @@ The landfall verdict itself still needs only `read:jira-work`. The two `read:gra
 ### Live conditions connector (does not change the verdict)
 
 On a real issue assessment, the panel and the Rovo action also fetch current wind and temperature at the route stop from the public [Open-Meteo](https://open-meteo.com/) forecast API (no key), through `@forge/api` fetch, with the single egress host declared in `manifest.yml` (`permissions.external.fetch.backend`: `https://api.open-meteo.com`, see [Runtime egress permissions](https://developer.atlassian.com/platform/forge/runtime-egress-permissions/)). Only the stop coordinates, rounded to 2 decimals (about 1 km), are sent; no issue key, summary or user data leaves the app. The result rides beside the assessment as `liveConditions` (`AVAILABLE` with wind, gusts, temperature and the feed instant, or `UNAVAILABLE` with the reason): an HTTP error, a network failure, a 2.5 s timeout or a malformed/out-of-range body all fall back to `UNAVAILABLE`, never to a guessed value. The evaluator never reads it — the test suite asserts the assessment is byte-identical with the feed present, absent or offline — so a missing feed can never falsify a verdict. Built-in examples do not request live conditions: their clock is pinned to 2026-12-06, and a live feed would be anachronistic. Open-Meteo data is a model forecast, not an official warning source.
+
+Use **Refresh conditions** or **Retry conditions** in the Jira panel to check the saved stop
+without saving the draft form. The panel re-reads the issue as the viewer and skips the weather
+request if the stop has changed. Reload the issue to see a changed stop. The forecast time and
+its age at the last check travel together in the panel and action output. The 2.5-second limit
+covers the response body too. A future forecast is unavailable. A sensor reading after the
+assessment clock carries the prediction-only badge until the clock catches up or the reading
+is corrected. Use an ISO timestamp with a time zone or a calendar day (midnight UTC).
 
 ### Optional Teamwork Graph context (does not change the verdict)
 
