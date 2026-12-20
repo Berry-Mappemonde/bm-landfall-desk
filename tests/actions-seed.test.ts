@@ -97,6 +97,41 @@ describe("createRecommendedSubtask", () => {
     );
     await expect(createRecommendedSubtask({ parentIssueId: "not-an-id" }, { client: subtaskClient([]), store })).rejects.toThrow("numeric");
   });
+
+  it("creates no verification subtask for a READY issue, even with a Sensor reading line", async () => {
+    const readyWithSensorLine = [
+      "Stop latitude: 41.9192",
+      "Stop longitude: 8.7386",
+      "Stop zone MRGID: 5677",
+      "Record latitude: 41.9263991",
+      "Record longitude: 8.7376029",
+      "Record zone MRGID: 5677",
+      "Record extracted at: 2026-08-26T11:14:21Z",
+      "Record validated: yes",
+      "Sensor reading: muted",
+    ];
+    const store = { get: async () => undefined, set: async () => undefined };
+    const client = subtaskClient(readyWithSensorLine);
+    await expect(createRecommendedSubtask({ parentIssueId: "20020" }, { client, store, now: () => NOW })).rejects.toThrow("READY");
+    expect(client.calls.filter((call: RecordedCall) => call.method === "POST")).toHaveLength(0);
+  });
+
+  it("creates only the verdict subtask for a BLOCKED issue", async () => {
+    const store = new Map<string, SubtaskRecord>();
+    const client = subtaskClient(MARIGOT);
+    const created = await createRecommendedSubtask(
+      { parentIssueId: "20020" },
+      {
+        client,
+        store: { get: async (key: string) => store.get(key), set: async (key: string, value: SubtaskRecord) => void store.set(key, value) },
+        now: () => NOW,
+      },
+    );
+    expect(created.created).toBe(true);
+    expect(created.record.idempotencyKey).toBe("bm.landfall.subtask.20020.blocked");
+    expect([...store.keys()]).toEqual(["bm.landfall.subtask.20020.blocked"]);
+    expect(client.calls.filter((call: RecordedCall) => call.method === "POST")).toHaveLength(1);
+  });
 });
 
 describe("seed", () => {

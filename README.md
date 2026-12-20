@@ -29,7 +29,8 @@ All Jira reads use the official REST API as the current user (`asUser`), so a us
 | Stop zone MRGID | no | Marine Regions MRGID of the stop zone. An unknown stop zone next to a record is a `ZONE_MISMATCH`, as in the PICO rules. |
 | Stop name, Stop zone name | no | Display only. |
 | Record latitude, Record longitude, Record zone MRGID, Record extracted at, Record validated | all five, if any record field is given | `Record extracted at` is an ISO instant (`2026-08-26T11:14:21Z`) or a calendar day, which `parseEvidence` stores as `YYYY-MM-DDT00:00:00Z`. `Record validated` is accepted by `parseBoolean` in `src/domain/evidence.ts` as yes, true, oui, y, 1 or no, false, non, n, 0. A partly filled record is reported, never guessed. |
-| Record id, Record name, Record zone name, Record URL | no | Display and traceability. A record URL becomes a source link. |
+| Record id, Record name, Record zone name, Record URL | no | Display and traceability. The record URL is shown first as the source used for this verdict. |
+| Port citation URLs | no | Background pages, not used for the verdict. An entry is a URL, or `URL \| title`, and entries are separated by ` \|\| `. Ranked from the web address only: 1 public-authority host (`gov`, `mil`, `gouv`, `gob`, `govt`, `gouv.qc.ca`), 2 national hydrographic service (SHOM, NOAA), 3 other sources. Rank 1 (`public_authority`) means a government host, for example a préfecture or a national dataset; it does not mean the port authority. A domain that only looks like a port is rank 3. Directories and blogs stay at rank 3. The panel shows the class in words ("Public authority", "Hydrographic service", "Other source") before each title, not the rank number. |
 
 ## Judge path (under 3 minutes, offline)
 
@@ -41,9 +42,9 @@ npm run typecheck
 
 Node.js 22 or newer (`package.json` `engines`, and `app.runtime.name: nodejs22.x` in `manifest.yml`). No Atlassian account, no Forge CLI, and no network beyond `npm install` are required for this path.
 
-`npm test` is `vitest run`. On this tree it reports **90 tests passed, 6 files**. `npm run typecheck` is `tsc --noEmit` and exits 0. `npm run test:watch` is the same suite under `vitest` (watch mode). There is no other npm script.
+`npm test` is `vitest run`. On this tree it reports **108 tests passed, 7 files**. `npm run typecheck` is `tsc --noEmit` and exits 0. `npm run test:watch` is the same suite under `vitest` (watch mode). There is no other npm script.
 
-The tests run the PICO vectors, the parsing of fields, description and property, the assessment of arbitrary inputs (including 300 pseudo-random ones checked against the PICO evaluator), the panel and the Rovo action against a fake Jira client, the subtask and seed flows, and the manifest.
+The tests run the PICO vectors, the parsing of fields, description and property, the assessment of arbitrary inputs (including 300 pseudo-random ones checked against the PICO evaluator), port citation ranking, the verdict source, the panel and the Rovo action against a fake Jira client, the subtask and seed flows, and the manifest.
 
 ## Examples: Ajaccio and Marigot
 
@@ -176,6 +177,8 @@ Needs review, when nothing above applies, if any of these is true:
 
 Ready only when none of these apply. A blocking reason outranks a review reason. Every triggered reason is listed in the order `ZONE_MISMATCH`, `GAP_OVER_LIMIT`, `SOURCE_EXPIRED`, `NOT_VALIDATED`, `GAP_REVIEW`, `SOURCE_AGING`, `NO_OFFICIAL_RECORD`, `SOURCE_DATE_INVALID`.
 
+Port citation rank is not a verdict input. It does not add a reason and they do not change `READY`, `NEEDS_REVIEW`, or `BLOCKED`.
+
 The NaviMap uncertainty profile sizes a halo in the spatial app. It is stored on the case and is not a verdict input.
 
 ## Layout
@@ -189,6 +192,7 @@ Forge resolves function handlers relative to `src/`.
 | `src/data/landfall_cases.json` | The two example escales, the bundle provenance, and supplementary context |
 | `src/data/evaluator_test_vectors.json` | The PICO golden vectors, byte-identical to the upstream file |
 | `src/domain/evaluator.ts` | Haversine, age, the verdict rules, and `assessEvidence` for any evidence |
+| `src/domain/citations.ts` | Background-page rank (1 public-authority host, 2 hydrographic service, 3 other) No Forge import and no `fetch` |
 | `src/domain/evidence.ts` | Reading evidence from the issue property, labelled fields and description (ADF), parsing and validation |
 | `src/domain/types.ts` | Shared types |
 | `src/domain/cases.ts` | Loads the bundle clock and the two examples, and their form prefill |
@@ -200,7 +204,7 @@ Forge resolves function handlers relative to `src/`.
 | `src/seed.ts` | Optional, idempotent creation of the two example issues, as the app |
 | `src/actions.ts` | Idempotent subtask creation, as the current user. KVS key `bm.landfall.subtask.<issueId>.<verdict>` with the verdict lowercased and `_` turned into `-` (`needs-review`, `blocked`) |
 | `src/rovo.ts` | Read-only `assess-landfall` for the agent and the MCP tool. Ignores any clock supplied by the model |
-| `src/frontend/index.tsx` | UI Kit panel: verdict, reasons, optional graph comments, evidence form, example buttons |
+| `src/frontend/index.tsx` | UI Kit panel: verdict, verdict source, background-page links, reasons, optional graph comments, evidence form, example buttons |
 | `tests/` | PICO vectors; evidence parsing; arbitrary-input assessment; panel, Rovo action, subtask and seed against a fake Jira; manifest |
 | `docs/J1_CHECKLIST.md` | Manual Atlassian steps for the association |
 

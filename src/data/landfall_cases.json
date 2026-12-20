@@ -238,7 +238,8 @@
     }
   ],
   "supplementaryContext": {
-    "role": "Not a case input. These public pages are context only. They do not supply the coordinates, the dates, the zones, or the verdict.",
+    "caseId": "ajaccio",
+    "role": "Not a case input. These public pages are context only. They do not supply the coordinates, the dates, the zones, or the verdict. The Ajaccio panel shows items whose cite is not false, under background pages. The geocoding URL is an API endpoint and is not shown.",
     "items": [
       {
         "title": "Port d'Ajaccio — acteurs portuaires",
@@ -263,7 +264,8 @@
       {
         "title": "Géoplateforme / BAN address index",
         "url": "https://data.geopf.fr/geocodage/search",
-        "publisher": "IGN, Base Adresse Nationale"
+        "publisher": "IGN, Base Adresse Nationale",
+        "cite": false
       },
       {
         "title": "Base Adresse Nationale",
