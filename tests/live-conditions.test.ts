@@ -226,7 +226,7 @@ describe("live conditions connector (Open-Meteo, context only)", () => {
     expect(panelOffline.liveConditions.status).toBe("UNAVAILABLE");
   });
 
-  it("declares exactly the one egress host in the manifest", () => {
+  it("declares exactly the two public egress hosts in the manifest", () => {
     const manifest = parse(readFileSync("manifest.yml", "utf8")) as {
       permissions: {
         scopes: string[];
@@ -235,6 +235,7 @@ describe("live conditions connector (Open-Meteo, context only)", () => {
     };
     expect(manifest.permissions.external?.fetch?.backend).toEqual([
       { address: `https://${LIVE_CONDITIONS_HOST}` },
+      { address: "https://api.blueintelligence.online" },
     ]);
     // No new OAuth scope for a public, keyless feed.
     expect(manifest.permissions.scopes).not.toContain("read:external");
