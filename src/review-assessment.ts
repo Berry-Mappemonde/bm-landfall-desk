@@ -21,9 +21,10 @@ async function readRaw(client: JiraClient, issueRef: string): Promise<unknown> {
   const response = await client.request(`/rest/api/3/issue/${ref}/properties/${REVIEW_PROPERTY_KEY}`);
   if (response.status === 404) return undefined;
   if (!response.ok) throw new Error(`Jira answered ${response.status} reading the Blue Intelligence review.`);
-  return response.body && typeof response.body === "object"
-    ? (response.body as { value?: unknown }).value
-    : undefined;
+  if (!response.body || typeof response.body !== "object" || !("value" in response.body) || response.body.value === undefined) {
+    throw new Error("Jira returned a review property without a value.");
+  }
+  return response.body.value;
 }
 
 async function writeReview(client: JiraClient, issueRef: string, review: BlueIntelligenceReview): Promise<void> {
@@ -54,46 +55,74 @@ export async function loadIssueReview(client: JiraClient, issueRef: string): Pro
   }
 }
 
-/** Writes the clearly labelled sample review so judges can see the loop without private data. */
-export async function saveSampleReview(client: JiraClient, issueRef: string): Promise<IssueReview> {
+/** Only an explicit 404 means the sample slot is free. */
+export async function saveSampleReview(client: JiraClient, issueRef: string): Promise<ReviewWrite> {
+  if (await readRaw(client, issueRef) !== undefined) return changed();
   await writeReview(client, issueRef, SAMPLE_REVIEW);
   return loadIssueReview(client, issueRef);
 }
 
-/** Prepares the export state only. No Toloka API call, no campaign, no spend. */
-export async function prepareTolokaBatch(client: JiraClient, issueRef: string): Promise<IssueReview> {
-  const current = await loadIssueReview(client, issueRef);
-  if (current.status !== "ASSESSED") return current;
-  const review: BlueIntelligenceReview = {
-    ...current.review,
+type ReviewWrite = IssueReview | { status: "REFUSED"; reason: string };
+
+function changed(): ReviewWrite {
+  return { status: "REFUSED", reason: "Review changed or already completed. Check the latest review before continuing." };
+}
+
+/**
+ * Compare the displayed, parsed fields to a fresh Jira read. Only the saved
+ * property supplies write data. Keep extension fields from the raw property
+ * when changing one section. This is a stale-view guard, not an atomic lock.
+ */
+async function currentReview(client: JiraClient, issueRef: string, expected: unknown) {
+  const raw = await readRaw(client, issueRef);
+  const current = parseReview(raw);
+  const shown = parseReview(expected);
+  if (!current.ok || !shown.ok || current.review.gold.decision !== "pending" ||
+      JSON.stringify(shown.review) !== JSON.stringify(current.review)) return undefined;
+  return { review: current.review, raw: raw as BlueIntelligenceReview };
+}
+
+/** Prepare once. Never rewind a batch that is awaiting results or already imported. */
+export async function prepareTolokaBatch(
+  client: JiraClient, issueRef: string, expected: unknown,
+): Promise<ReviewWrite> {
+  const current = await currentReview(client, issueRef, expected);
+  if (!current || current.review.toloka.status !== "not_prepared") return changed();
+  const { raw, review } = current;
+  await writeReview(client, issueRef, {
+    ...raw,
     toloka: {
-      ...current.review.toloka,
+      ...raw.toloka,
       status: "batch_prepared",
-      batchId: current.review.toloka.batchId ?? `export-${current.review.port.id}`,
+      batchId: review.toloka.batchId ?? `export-${review.port.id}`,
     },
-  };
-  await writeReview(client, issueRef, review);
+  });
   return loadIssueReview(client, issueRef);
 }
 
-/** Records a human Gold decision. Rovo and Toloka can inform it; neither can make it. */
+/** Only the panel records decisions. A retry cannot reverse an existing decision. */
 export async function recordGoldDecision(
   client: JiraClient,
   issueRef: string,
   decision: Exclude<GoldDecision, "pending">,
-  now: Date = new Date(),
-): Promise<IssueReview> {
-  const current = await loadIssueReview(client, issueRef);
-  if (current.status !== "ASSESSED") return current;
-  const review: BlueIntelligenceReview = {
-    ...current.review,
+  now: Date,
+  expected: unknown,
+  note: unknown = "",
+): Promise<ReviewWrite> {
+  if (typeof note !== "string" || note.trim().length > 500) {
+    return { status: "REFUSED", reason: "Use a decision note of at most 500 characters." };
+  }
+  const current = await currentReview(client, issueRef, expected);
+  if (!current) return changed();
+  await writeReview(client, issueRef, {
+    ...current.raw,
     gold: {
+      ...current.raw.gold,
       decision,
       decidedAt: now.toISOString(),
       decidedByRole: "human reviewer",
-      note: "Recorded in the Landfall Desk panel. Rovo and Toloka did not goldify.",
+      note: note.trim() || "Recorded in the Landfall Desk panel by a human reviewer.",
     },
-  };
-  await writeReview(client, issueRef, review);
+  });
   return loadIssueReview(client, issueRef);
 }

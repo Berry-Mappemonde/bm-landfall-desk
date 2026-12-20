@@ -1,3 +1,4 @@
+import { formatGapKm, haversineKm } from "./domain/evaluator";
 import { fetch as forgeFetch } from "@forge/api";
 
 /**
@@ -14,7 +15,10 @@ export interface NearbyPort {
   name: string;
   lat: number;
   lon: number;
+  /** Feed-reported distance, if usable. The panel ranks by coordinates. */
   distanceKm?: number;
+  approximateKm: number;
+  zoneMatch: "same" | "different" | "unknown";
   countryIso2?: string;
   mrgid?: number;
 }
@@ -29,6 +33,7 @@ export type BlueIntelligenceContext =
       zoneMrgid: number | null;
       highSeas: boolean;
       nearbyPorts: NearbyPort[];
+      excludedRows: number;
       attribution?: string;
       detail: string;
     }
@@ -71,6 +76,11 @@ function str(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
 }
 
+function regionId(value: unknown): number | undefined {
+  const id = num(value);
+  return id && Number.isSafeInteger(id) && id > 0 ? id : undefined;
+}
+
 export function parseBlueIntelligence(
   portsBody: unknown,
   zoneBody: unknown,
@@ -82,27 +92,53 @@ export function parseBlueIntelligence(
   if (!ports || !Array.isArray(ports.items) || !zone) {
     return unavailable("Blue Intelligence returned an unexpected shape.");
   }
-  const nearbyPorts: NearbyPort[] = [];
-  for (const item of ports.items.slice(0, 5)) {
+  const eez = rec(zone.eez);
+  const zoneName = str(eez?.name) ?? str(eez?.geoname) ?? null;
+  const zoneMrgid = regionId(eez?.mrgid) ?? null;
+  const highSeas = zone.highSeas === true;
+  // Absence is not a geographic classification. Refuse inconsistent or
+  // misplaced responses instead of making a claim about a different stop.
+  if ((zone.lat !== undefined && zone.lat !== latitude) ||
+      (zone.lon !== undefined && zone.lon !== longitude) ||
+      (zone.highSeas !== undefined && typeof zone.highSeas !== "boolean") ||
+      (highSeas ? zone.eez != null : !zoneName && !zoneMrgid)) {
+    return unavailable("The zone response could not be verified for this position.");
+  }
+
+  const candidates: NearbyPort[] = [];
+  const seen = new Set<string>();
+  for (const item of ports.items) {
     const p = rec(item);
     const name = str(p?.name) ?? str(p?.label) ?? str(p?.port_name);
     const lat = num(p?.lat);
     const lon = num(p?.lon);
-    if (name && lat !== undefined && lon !== undefined) {
-      nearbyPorts.push({
-        name,
-        lat,
-        lon,
-        distanceKm: num(p?.distanceFromQueryKm),
-        countryIso2: str(p?.country_iso2),
-        mrgid: num(p?.mrgid),
-      });
-    }
+    if (!name || lat === undefined || lon === undefined || Math.abs(lat) > 90 || Math.abs(lon) > 180) continue;
+    const distance = haversineKm({ lat: latitude, lon: longitude }, { lat, lon });
+    if (!Number.isFinite(distance) || distance > 100) continue;
+    const key = JSON.stringify([name.toLowerCase(), lat, lon]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const reported = num(p?.distanceFromQueryKm);
+    const mrgid = regionId(p?.mrgid);
+    candidates.push({
+      name,
+      lat,
+      lon,
+      distanceKm: reported !== undefined && reported >= 0 && reported <= 100 ? reported : undefined,
+      approximateKm: distance,
+      countryIso2: str(p?.country_iso2),
+      mrgid,
+      zoneMatch: !mrgid || !zoneMrgid ? "unknown" : mrgid === zoneMrgid ? "same" : "different",
+    });
   }
-  const eez = rec(zone.eez);
-  const zoneName = str(eez?.name) ?? str(eez?.geoname) ?? null;
-  const zoneMrgid = num(eez?.mrgid) ?? null;
-  const highSeas = zone.highSeas === true || eez === undefined;
+  if (ports.items.length && !candidates.length) {
+    return unavailable("None of the returned ports had a usable position within 100 km.");
+  }
+  const nearbyPorts = candidates
+    .sort((a, b) => a.approximateKm - b.approximateKm)
+    .slice(0, 5)
+    .map((port) => ({ ...port, approximateKm: Number(formatGapKm(port.approximateKm)) }));
+  const excludedRows = ports.items.length - candidates.length;
   return {
     status: "AVAILABLE",
     source: BLUE_INTELLIGENCE_SOURCE,
@@ -112,6 +148,7 @@ export function parseBlueIntelligence(
     zoneMrgid,
     highSeas,
     nearbyPorts,
+    excludedRows,
     attribution: str(ports.attribution),
     detail:
       `Blue Intelligence partner API at ${latitude}, ${longitude}: ` +
