@@ -5,6 +5,7 @@ import { assessmentDate, evaluateLandfall } from "../src/domain/evaluator";
 import { landfallCases } from "../src/domain/cases";
 import {
   BLUE_INTELLIGENCE_PUBLIC_HOST,
+  MARINE_AMP_MAX,
   MARINE_WAVES_ATTRIBUTION,
   MARINE_WAVES_HOST,
   loadMarineAmp,
@@ -202,6 +203,11 @@ describe("marine conditions connector (waves, depth, AMP; context only)", () => 
       status: "AVAILABLE",
       onLand: true,
       depthM: null,
+      feedSource: "emodnet-bathymetry",
+    });
+    expect(parseMarineDepth({ ...DEPTH_SEA, source: undefined }, 41.92, 8.74)).toMatchObject({
+      status: "AVAILABLE",
+      feedSource: "",
     });
     for (const body of [null, {}, { on_land: false }, { on_land: false, depth_m: "deep" }, { on_land: true, depth_m: 12 }]) {
       expect(parseMarineDepth(body, 41.92, 8.74).status).toBe("UNAVAILABLE");
@@ -218,6 +224,16 @@ describe("marine conditions connector (waves, depth, AMP; context only)", () => 
       ),
     ).toMatchObject({ status: "AVAILABLE", areas: [{ id: "AMP-9", name: "Test AMP" }] });
     expect(parseMarineAmp({ unexpected: true }, 41.92, 8.74).status).toBe("UNAVAILABLE");
+    const many = {
+      items: Array.from({ length: 25 }, (_, index) => ({ id: `AMP-${index}`, name: `Area ${index}` })),
+    };
+    const bounded = parseMarineAmp(many, 41.92, 8.74);
+    expect(bounded.status).toBe("AVAILABLE");
+    if (bounded.status === "AVAILABLE") {
+      expect(bounded.areas).toHaveLength(MARINE_AMP_MAX);
+      expect(bounded.areas[0]?.id).toBe("AMP-0");
+      expect(bounded.areas[19]?.id).toBe("AMP-19");
+    }
   });
 
   it("does not call any feed for an unusable stop position", async () => {
@@ -248,13 +264,19 @@ describe("marine conditions connector (waves, depth, AMP; context only)", () => 
     expect(after).toEqual(before);
   });
 
-  it("declares the marine hosts in the manifest and omits Marine Regions and EMODnet", () => {
+  it("declares exactly the four authorized egress hosts and omits forbidden sources", () => {
     const manifest = parse(readFileSync("manifest.yml", "utf8")) as {
       permissions: { external?: { fetch?: { backend?: Array<{ address: string }> } } };
     };
     const hosts = (manifest.permissions.external?.fetch?.backend ?? []).map((entry) => entry.address);
-    expect(hosts).toContain(`https://${MARINE_WAVES_HOST}`);
-    expect(hosts).toContain(`https://${BLUE_INTELLIGENCE_PUBLIC_HOST}`);
-    expect(hosts.join("\n")).not.toMatch(/www\.marineregions\.org|rest\.emodnet-bathymetry\.eu/);
+    expect(hosts).toEqual([
+      "https://api.open-meteo.com",
+      `https://${MARINE_WAVES_HOST}`,
+      "https://api.blueintelligence.online",
+      `https://${BLUE_INTELLIGENCE_PUBLIC_HOST}`,
+    ]);
+    expect(hosts.join("\n")).not.toMatch(
+      /www\.marineregions\.org|rest\.emodnet-bathymetry\.eu|noonsite|noforeignland|navily|activecaptain|cruiserswiki|doyle|imray|navoplan/i,
+    );
   });
 });

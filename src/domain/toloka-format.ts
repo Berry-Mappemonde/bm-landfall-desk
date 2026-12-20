@@ -118,7 +118,6 @@ function csvColumns(items: readonly TolokaPublicItem[]): string[] {
 }
 
 function guardBudget(maxCostUsd: unknown): TolokaSerializeResult | undefined {
-  if (maxCostUsd === undefined) return undefined;
   const check = checkTolokaBudget(maxCostUsd);
   return check.ok ? undefined : { ok: false, reason: check.reason };
 }
@@ -137,7 +136,7 @@ function assertNoForbiddenKeys(items: readonly TolokaPublicItem[]): string | und
 /** CSV for Toloka v2-beta: comma delimiter, header row, every value as text. */
 export function serializeTolokaCsv(
   items: readonly TolokaItemInput[],
-  maxCostUsd?: unknown,
+  maxCostUsd: unknown,
 ): TolokaSerializeResult {
   const refused = guardBudget(maxCostUsd);
   if (refused) return refused;
@@ -156,7 +155,7 @@ export function serializeTolokaCsv(
 /** JSONL for Toloka v2-beta: one public object per line, no trailing array wrapper. */
 export function serializeTolokaJsonl(
   items: readonly TolokaItemInput[],
-  maxCostUsd?: unknown,
+  maxCostUsd: unknown,
 ): TolokaSerializeResult {
   const refused = guardBudget(maxCostUsd);
   if (refused) return refused;

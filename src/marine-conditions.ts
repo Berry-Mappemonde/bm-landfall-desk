@@ -25,6 +25,8 @@ export const MARINE_WAVES_SOURCE = "Open-Meteo Marine";
 export const MARINE_DEPTH_SOURCE = "Blue Intelligence depth";
 export const MARINE_AMP_SOURCE = "Blue Intelligence AMP";
 export const MARINE_CONDITIONS_TIMEOUT_MS = 2500;
+/** Nearby AMP kept after parse. Extra rows from the feed are dropped. */
+export const MARINE_AMP_MAX = 20;
 
 export const MARINE_WAVES_ATTRIBUTION =
   "Open-Meteo Marine API (https://open-meteo.com/). Data: CC BY 4.0 " +
@@ -309,7 +311,7 @@ export function parseMarineDepth(body: unknown, latitude: number, longitude: num
       `Approach depth is unavailable: the ${MARINE_DEPTH_SOURCE} body is incomplete or out of range.`,
     );
   }
-  const feedSource = text(block.source) ?? "emodnet-bathymetry";
+  const feedSource = text(block.source) ?? "";
   const cached = block.cached === true;
   const depthLabel = onLand || depthM === null ? "on land" : `${depthM} m`;
   return {
@@ -369,6 +371,7 @@ export function parseMarineAmp(body: unknown, latitude: number, longitude: numbe
     if (!area || seen.has(area.id)) continue;
     seen.add(area.id);
     areas.push(area);
+    if (areas.length >= MARINE_AMP_MAX) break;
   }
   if (rows.length > 0 && areas.length === 0) {
     return AMP_UNAVAILABLE(`Nearby AMP are unavailable: no returned area had a usable id and name.`);

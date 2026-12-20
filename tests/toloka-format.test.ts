@@ -91,8 +91,11 @@ describe("Toloka v2-beta CSV and JSONL serializers", () => {
     expect(serializeTolokaCsv([ITEM], 50.01).ok).toBe(false);
     expect(serializeTolokaJsonl([ITEM], 51).ok).toBe(false);
     expect(serializeTolokaCsv([ITEM], 50).ok).toBe(true);
+    expect(serializeTolokaCsv([ITEM], undefined).ok).toBe(false);
+    expect(serializeTolokaJsonl([ITEM], undefined).ok).toBe(false);
     expect(checkTolokaBudget("50").ok).toBe(false);
     expect(checkTolokaBudget(Number.NaN).ok).toBe(false);
+    expect(checkTolokaBudget(undefined).ok).toBe(false);
   });
 
   it("stays copyable: no Forge import and no fetch in the domain serializer", () => {
