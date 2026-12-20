@@ -1,8 +1,14 @@
-import { EMBEDDED_ASSESSMENT_CLOCK, evaluateEmbeddedCase, landfallCases } from "./domain/cases";
+import { EMBEDDED_ASSESSMENT_CLOCK, evaluateExample, exampleIds } from "./domain/cases";
 import { formatIsoDay } from "./domain/evaluator";
 import { loadGraphContext, asUserGraph, type GraphContext, type TeamworkGraphClient } from "./graph";
 import { assessIssue } from "./issue-assessment";
 import { asUserClient, type JiraClient } from "./jira";
+import {
+  loadLiveConditions,
+  LIVE_CONDITIONS_SOURCE,
+  type LiveConditions,
+  type LiveConditionsDeps,
+} from "./live-conditions";
 
 interface RovoInput {
   issueKey?: unknown;
@@ -17,6 +23,8 @@ export interface RovoDeps {
   now?: () => Date;
   /** Created lazily, so an example request never touches Teamwork Graph. */
   graph?: () => TeamworkGraphClient;
+  /** Present when the caller wired the live-conditions connector (`{}` for the real fetch). */
+  live?: LiveConditionsDeps;
 }
 
 /**
@@ -26,11 +34,12 @@ export interface RovoDeps {
  * (`context.jira.issueKey`), as the invoking user, and assesses the evidence found on it. It writes nothing.
  * The assessment clock is the server's current UTC day. A date supplied by the model is ignored.
  *
- * `caseId` (ajaccio or marigot) evaluates one of the two built-in examples at the bundle clock, so
- * the PICO numbers can be reproduced without an issue.
+ * `caseId` evaluates one built-in example at the bundle clock, so the PICO numbers can be
+ * reproduced without an issue: `ajaccio` or `marigot` (the bundle cases), or an example
+ * escale id such as `saint-pierre` or `noumea` (see `exampleIds()`).
  */
 export async function handler(input: RovoInput = {}): Promise<unknown> {
-  return runAssessment(input);
+  return runAssessment(input, { live: {} });
 }
 
 export async function runAssessment(input: RovoInput = {}, deps: RovoDeps = {}): Promise<unknown> {
@@ -46,8 +55,8 @@ export async function runAssessment(input: RovoInput = {}, deps: RovoDeps = {}):
       readOnly: true,
       error:
         "issueKey is required: name a Jira issue such as LAND-12, or open this tool from an issue. " +
-        "To try a built-in example instead, pass caseId (ajaccio or marigot).",
-      exampleIds: landfallCases.map((item) => item.id),
+        "To try a built-in example instead, pass caseId (ajaccio, marigot, or an example escale id).",
+      exampleIds: exampleIds(),
     };
   }
 
@@ -68,6 +77,7 @@ export async function runAssessment(input: RovoInput = {}, deps: RovoDeps = {}):
         assessment: result.assessment,
         evidenceOrigin: result.origin,
         graph,
+        liveConditions: await liveFor(result.fields.stop_lat, result.fields.stop_lon, deps.live),
       };
     case "INCOMPLETE":
       return {
@@ -107,12 +117,12 @@ async function maybeGraph(
 }
 
 function assessExample(caseId: string): unknown {
-  const assessment = evaluateEmbeddedCase(caseId);
+  const assessment = evaluateExample(caseId);
   if (!assessment) {
     return {
       readOnly: true,
       error: `Unknown landfall case: ${caseId}`,
-      exampleIds: landfallCases.map((item) => item.id),
+      exampleIds: exampleIds(),
       assessmentClock: EMBEDDED_ASSESSMENT_CLOCK,
     };
   }
@@ -123,9 +133,36 @@ function assessExample(caseId: string): unknown {
     assessmentClock: EMBEDDED_ASSESSMENT_CLOCK,
     issueKey: null,
     assessment,
+    liveConditions: {
+      status: "UNAVAILABLE",
+      source: LIVE_CONDITIONS_SOURCE,
+      reason:
+        "Live conditions are not requested for a built-in example, whose clock is pinned. " +
+        "The landfall verdict does not depend on live conditions.",
+    } satisfies LiveConditions,
   };
 }
 
 function readText(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
+}
+
+/** Live conditions beside the verdict, never inside it. See live-conditions.ts. */
+async function liveFor(
+  stopLat: string | undefined,
+  stopLon: string | undefined,
+  liveDeps: LiveConditionsDeps | undefined,
+): Promise<LiveConditions> {
+  if (!liveDeps) {
+    return {
+      status: "UNAVAILABLE",
+      source: LIVE_CONDITIONS_SOURCE,
+      reason:
+        "Live conditions were not requested for this assessment. " +
+        "The landfall verdict does not depend on live conditions.",
+    };
+  }
+  const lat = Number((stopLat ?? "").replace(",", "."));
+  const lon = Number((stopLon ?? "").replace(",", "."));
+  return loadLiveConditions({ lat, lon }, liveDeps);
 }

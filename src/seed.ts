@@ -26,7 +26,8 @@ export interface SeedResult {
 }
 
 /**
- * Creates one demo Jira issue per built-in example (Ajaccio, Marigot). Each issue carries its evidence
+ * Creates one demo Jira issue per PICO bundle example (Ajaccio, Marigot); the example escales
+ * only prefill the panel and answer caseId, they are not seeded. Each issue carries its evidence
  * as description lines and as the `bm.landfall.evidence` issue property, so the panel and the Rovo tool
  * read it like any other issue. Running it again returns the existing issues. Uses the app identity.
  *

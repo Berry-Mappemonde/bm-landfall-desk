@@ -1,6 +1,8 @@
 import catalogue from "../data/landfall_cases.json";
 import { normalizedCitationUrl, publisherHost, rankPortCitations } from "./citations";
 import { evidenceFromCase } from "./evidence";
+import { assessSensor } from "./sensor";
+import { resolveThresholds, thresholdProblems } from "./thresholds";
 import type {
   Assessment,
   AssessmentSource,
@@ -10,6 +12,7 @@ import type {
   LandfallEvidence,
   Reason,
   ReasonCode,
+  Thresholds,
   Verdict,
   VerdictSource,
 } from "./types";
@@ -17,12 +20,7 @@ import type {
 /** Same radius as bm-harbor-spatial (`earth_radius_km` in the bundle). */
 export const EARTH_RADIUS_KM = 6371.0;
 
-export const DEFAULT_THRESHOLDS = {
-  review_gap_km: 1,
-  block_gap_km: 5,
-  review_age_days: 180,
-  block_age_days: 365,
-} as const;
+export { DEFAULT_THRESHOLDS } from "./thresholds";
 
 export const REASON_ORDER: ReasonCode[] = [
   "ZONE_MISMATCH",
@@ -97,8 +95,14 @@ export function ageDays(extractedAt: string, referenceDate: string): number | nu
  * PICO harbour evaluation.
  * Gap and age are compared unrounded. A supplied `gap_km` replaces the haversine.
  * No official record skips gap, age, and zone checks.
+ * Throws on unusable thresholds (not positive and finite, or review not below block),
+ * so an invalid threshold never produces a verdict.
  */
 export function evaluateHarbor(input: EvaluatorInput): Evaluation {
+  const problems = thresholdProblems(input.thresholds);
+  if (problems.length) {
+    throw new Error(problems.map((problem) => problem.message).join(" "));
+  }
   const record = input.primary_record;
   if (!record) {
     return {
@@ -163,7 +167,8 @@ export function evaluateLandfall(landfall: LandfallCase, now: Date): Assessment 
 
 /**
  * Evaluates any landfall evidence: the fields of a Jira issue, the panel form, or a built-in example.
- * `now` supplies the assessment clock (UTC calendar day). The rules are the PICO harbour rules.
+ * `now` supplies the assessment clock (UTC calendar day). The rules are the PICO harbour rules, with the
+ * thresholds the evidence overrides (`evidence.thresholds`) over the defaults. Throws on unusable thresholds.
  */
 export function assessEvidence(
   evidence: LandfallEvidence,
@@ -171,9 +176,10 @@ export function assessEvidence(
   subject: { id: string; name?: string },
 ): Assessment {
   const assessmentClock = formatIsoDay(now);
+  const thresholds = resolveThresholds(evidence.thresholds);
   const evaluation = evaluateHarbor({
     reference_date: assessmentClock,
-    thresholds: { ...DEFAULT_THRESHOLDS },
+    thresholds,
     route_stop: { lat: evidence.stop.lat, lon: evidence.stop.lon },
     stop_zone_mrgid: evidence.stop.zoneMrgid,
     primary_record: evidence.record
@@ -187,9 +193,10 @@ export function assessEvidence(
       : null,
   });
 
+  const sensor = assessSensor(evidence.sensor, now);
   const reasons: Reason[] = evaluation.reasons.map((code) => ({
     code,
-    detail: reasonDetail(code, evidence, evaluation, assessmentClock),
+    detail: reasonDetail(code, evidence, evaluation, assessmentClock, thresholds),
   }));
 
   return {
@@ -197,6 +204,8 @@ export function assessEvidence(
     name: subject.name ?? evidence.stop.name,
     verdict: evaluation.verdict,
     assessmentClock,
+    sensor,
+    thresholds,
     gapKm: evaluation.gap_km,
     gapKmDisplay: evaluation.gap_km_display,
     ageDays: evaluation.age_days,
@@ -204,7 +213,9 @@ export function assessEvidence(
     stopZoneMrgid: evidence.stop.zoneMrgid,
     recordMrgid: evidence.record ? evidence.record.mrgid : null,
     reasons,
-    recommendedAction: recommendedAction(evaluation.verdict, evaluation.reasons),
+    recommendedAction:
+      recommendedAction(evaluation.verdict, evaluation.reasons, thresholds) +
+      (sensor.badge ? ` ${sensor.badge}: ${sensor.detail}` : ""),
     sources: evidenceSources(evidence),
     verdictSource: verdictSourceOf(evidence),
     citations: rankPortCitations(backgroundPages(evidence)),
@@ -221,6 +232,7 @@ function reasonDetail(
   evidence: LandfallEvidence,
   evaluation: Evaluation,
   assessmentClock: string,
+  thresholds: Thresholds,
 ): string {
   const record = evidence.record;
   if (!record) {
@@ -230,15 +242,15 @@ function reasonDetail(
     case "ZONE_MISMATCH":
       return `Stop zone ${zoneLabel(evidence.stop.zoneMrgid, evidence.stop.zoneName)} does not equal record ${zoneLabel(record.mrgid, record.zoneName)}.`;
     case "GAP_OVER_LIMIT":
-      return `Unrounded gap is ${evaluation.gap_km} km between ${evidence.stop.name} and ${record.name}, shown as ${evaluation.gap_km_display} km, which is over 5 km.`;
+      return `Unrounded gap is ${evaluation.gap_km} km between ${evidence.stop.name} and ${record.name}, shown as ${evaluation.gap_km_display} km, which is over ${thresholds.block_gap_km} km.`;
     case "SOURCE_EXPIRED":
-      return `${record.id} extracted_at ${record.extractedAt} is ${evaluation.age_days} days before ${assessmentClock}.`;
+      return `${record.id} extracted_at ${record.extractedAt} is ${evaluation.age_days} days before ${assessmentClock}, which is over ${thresholds.block_age_days} days.`;
     case "NOT_VALIDATED":
       return `${record.id} is not validated.`;
     case "GAP_REVIEW":
-      return `Unrounded gap is ${evaluation.gap_km} km between ${evidence.stop.name} and ${record.name}, shown as ${evaluation.gap_km_display} km, which is from 1 km through 5 km.`;
+      return `Unrounded gap is ${evaluation.gap_km} km between ${evidence.stop.name} and ${record.name}, shown as ${evaluation.gap_km_display} km, which is from ${thresholds.review_gap_km} km through ${thresholds.block_gap_km} km.`;
     case "SOURCE_AGING":
-      return `${record.id} extracted_at ${record.extractedAt} is ${evaluation.age_days} days before ${assessmentClock}.`;
+      return `${record.id} extracted_at ${record.extractedAt} is ${evaluation.age_days} days before ${assessmentClock}, which is from ${thresholds.review_age_days} through ${thresholds.block_age_days} days.`;
     case "NO_OFFICIAL_RECORD":
       return "No primary official record is present.";
     case "SOURCE_DATE_INVALID":
@@ -248,19 +260,19 @@ function reasonDetail(
   }
 }
 
-function recommendedAction(verdict: Verdict, reasons: ReasonCode[]): string {
+function recommendedAction(verdict: Verdict, reasons: ReasonCode[], thresholds: Thresholds): string {
   if (verdict === "READY") {
-    return "Offer this landfall for human validation. The stop and the validated record share an EEZ, the unrounded gap is under 1 km, and the record is fresher than 180 days.";
+    return `Offer this landfall for human validation. The stop and the validated record share an EEZ, the unrounded gap is under ${thresholds.review_gap_km} km, and the record is fresher than ${thresholds.review_age_days} days.`;
   }
   const sentences: string[] = [];
   if (reasons.includes("ZONE_MISMATCH")) {
     sentences.push("Do not validate while the stop EEZ and the record EEZ differ.");
   }
   if (reasons.includes("GAP_OVER_LIMIT")) {
-    sentences.push("Do not validate while the route stop and the official record are more than 5 km apart.");
+    sentences.push(`Do not validate while the route stop and the official record are more than ${thresholds.block_gap_km} km apart.`);
   }
   if (reasons.includes("SOURCE_EXPIRED")) {
-    sentences.push("Do not validate while the record is older than 365 days. Replace it and re-run the assessment.");
+    sentences.push(`Do not validate while the record is older than ${thresholds.block_age_days} days. Replace it and re-run the assessment.`);
   }
   if (verdict === "NEEDS_REVIEW") {
     sentences.push("Hold for human review before validation.");
@@ -269,10 +281,10 @@ function recommendedAction(verdict: Verdict, reasons: ReasonCode[]): string {
     sentences.push("The record is not marked validated.");
   }
   if (reasons.includes("GAP_REVIEW")) {
-    sentences.push("The unrounded gap is between 1 and 5 km. Confirm both positions are the same call.");
+    sentences.push(`The unrounded gap is between ${thresholds.review_gap_km} and ${thresholds.block_gap_km} km. Confirm both positions are the same call.`);
   }
   if (reasons.includes("SOURCE_AGING")) {
-    sentences.push("The record is 180 to 365 days old. Check whether a newer official extract exists.");
+    sentences.push(`The record is ${thresholds.review_age_days} to ${thresholds.block_age_days} days old. Check whether a newer official extract exists.`);
   }
   if (reasons.includes("NO_OFFICIAL_RECORD")) {
     sentences.push("No official record is present.");
@@ -310,6 +322,13 @@ function evidenceSources(evidence: LandfallEvidence): AssessmentSource[] {
       detail: `lat ${evidence.stop.lat}, lon ${evidence.stop.lon}; zone ${zoneLabel(evidence.stop.zoneMrgid, evidence.stop.zoneName)}`,
     },
   ];
+  if (evidence.sensor) {
+    sources.push({
+      id: "sensor",
+      title: evidence.sensor.name ? `Sensor ${evidence.sensor.name}` : "Local sensor",
+      detail: `declared ${evidence.sensor.state}; last reading ${evidence.sensor.lastReadingAt ?? "not recorded"}`,
+    });
+  }
   const record = evidence.record;
   if (record) {
     sources.push({

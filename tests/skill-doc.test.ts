@@ -72,7 +72,7 @@ describe("SKILL.md matches the code", () => {
   });
 
   it("does not describe rules the code no longer has", () => {
-    expect(skill).not.toMatch(/port_authority|Muted Sensor|sensorStatus|Sensor reading/);
+    expect(skill).not.toMatch(/port_authority/);
     expect(skill).not.toMatch(/Official Port Authority/);
   });
 });

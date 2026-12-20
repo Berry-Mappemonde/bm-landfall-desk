@@ -37,7 +37,7 @@ function graphLookup(issue: { id: string; cloudId?: string }) {
 
 resolver.define("loadPanel", async (request) => {
   const issue = currentIssue(request.context);
-  return loadPanel(asUserClient(), issue.ref, new Date(), graphLookup(issue));
+  return loadPanel(asUserClient(), issue.ref, new Date(), graphLookup(issue), {});
 });
 
 resolver.define("saveEvidence", async (request) => {
@@ -45,7 +45,7 @@ resolver.define("saveEvidence", async (request) => {
   const raw = (request.payload as { values?: unknown } | undefined)?.values;
   const values = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   try {
-    return await savePanel(asUserClient(), issue.ref, values, new Date(), graphLookup(issue));
+    return await savePanel(asUserClient(), issue.ref, values, new Date(), graphLookup(issue), {});
   } catch (error) {
     const message = error instanceof Error ? error.message : "The evidence could not be saved.";
     return { ok: false as const, problems: [message] };

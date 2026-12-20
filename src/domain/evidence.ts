@@ -1,5 +1,13 @@
 import raw from "../data/landfall_cases.json";
-import type { LandfallCase, LandfallEvidence } from "./types";
+import {
+  DEFAULT_THRESHOLDS,
+  THRESHOLD_KEYS,
+  THRESHOLD_LABELS,
+  thresholdProblems,
+  type ThresholdKey,
+} from "./thresholds";
+import { parseSensorState, SENSOR_FIELD_LABELS } from "./sensor";
+import type { LandfallCase, LandfallEvidence, SensorEvidence, Thresholds } from "./types";
 
 /**
  * Reading landfall evidence from a Jira issue.
@@ -30,6 +38,15 @@ export const EVIDENCE_FIELD_KEYS = [
   "record_validated",
   "record_url",
   "citation_urls",
+  // Optional local sensor. Absent means none declared (see sensor.ts).
+  "sensor_name",
+  "sensor_state",
+  "sensor_last_reading_at",
+  // Optional verdict thresholds. Absent means the default (see thresholds.ts).
+  "review_gap_km",
+  "block_gap_km",
+  "review_age_days",
+  "block_age_days",
 ] as const;
 
 export type EvidenceFieldKey = (typeof EVIDENCE_FIELD_KEYS)[number];
@@ -53,6 +70,13 @@ export const EVIDENCE_FIELD_LABELS: Record<EvidenceFieldKey, string> = {
   record_validated: "Record validated",
   record_url: "Record URL",
   citation_urls: "Port citation URLs",
+  sensor_name: SENSOR_FIELD_LABELS.sensor_name,
+  sensor_state: SENSOR_FIELD_LABELS.sensor_state,
+  sensor_last_reading_at: SENSOR_FIELD_LABELS.sensor_last_reading_at,
+  review_gap_km: THRESHOLD_LABELS.review_gap_km,
+  block_gap_km: THRESHOLD_LABELS.block_gap_km,
+  review_age_days: THRESHOLD_LABELS.review_age_days,
+  block_age_days: THRESHOLD_LABELS.block_age_days,
 };
 
 const RECORD_KEYS = EVIDENCE_FIELD_KEYS.filter((key) => key.startsWith("record_"));
@@ -66,6 +90,9 @@ const EXTRA_ALIASES: Record<string, EvidenceFieldKey> = {
   stop_longitude: "stop_lon",
   record_latitude: "record_lat",
   record_longitude: "record_lon",
+  sensor_status: "sensor_state",
+  sensor_reading: "sensor_state",
+  sensor_last_reading: "sensor_last_reading_at",
 };
 
 const ALIASES: Map<string, EvidenceFieldKey> = (() => {
@@ -271,6 +298,8 @@ function parseBoolean(text: string): boolean | undefined {
  * Turns merged text fields into one {@link LandfallEvidence}.
  * The stop position is required. The record is optional as a whole: with no record field at all the
  * evidence has no official record, which the evaluator rates NEEDS_REVIEW. A partly filled record is a problem.
+ * The four threshold fields are each optional; a set threshold must be a positive finite number and
+ * each review threshold must stay below its block threshold, defaults included.
  */
 export function parseEvidence(fields: EvidenceFields, defaults: { stopName?: string } = {}): ParsedEvidence {
   const problems: EvidenceProblem[] = [];
@@ -347,6 +376,84 @@ export function parseEvidence(fields: EvidenceFields, defaults: { stopName?: str
     }
   }
 
+  // Threshold overrides are optional one by one; an unset threshold keeps its default.
+  // They are validated even with no record, so a bad threshold is never stored or ignored.
+  const thresholdOverrides: Partial<Thresholds> = {};
+  const providedThresholds = new Set<ThresholdKey>();
+  const invalidThresholds = new Set<ThresholdKey>();
+  for (const key of THRESHOLD_KEYS) {
+    const text = fields[key];
+    if (text === undefined) {
+      continue;
+    }
+    providedThresholds.add(key);
+    const value = parseNumber(text);
+    if (value === undefined || !Number.isFinite(value) || value <= 0) {
+      invalidThresholds.add(key);
+      need(key, `${EVIDENCE_FIELD_LABELS[key]} must be a positive finite number, got "${text}".`);
+    } else {
+      thresholdOverrides[key] = value;
+    }
+  }
+  if (providedThresholds.size) {
+    // Ordering is checked on the resolved set, so one override is also checked against the
+    // default on the other side. An invalid override becomes NaN: its pair is then skipped
+    // instead of being judged against a default the user did not choose, and its duplicate
+    // "positive finite" problem is dropped in favour of the one above, which quotes the text.
+    const resolved: Thresholds = { ...DEFAULT_THRESHOLDS, ...thresholdOverrides };
+    for (const key of invalidThresholds) {
+      resolved[key] = Number.NaN;
+    }
+    for (const problem of thresholdProblems(resolved, providedThresholds)) {
+      if (!invalidThresholds.has(problem.key)) {
+        need(problem.key, problem.message);
+      }
+    }
+  }
+
+  // The sensor is optional as a whole, like the record: any sensor field
+  // makes the state required, and an unusable state or reading time is a
+  // problem, never a guessed badge. It never changes the verdict.
+  let sensor: SensorEvidence | undefined;
+  const hasSensor =
+    fields.sensor_name !== undefined ||
+    fields.sensor_state !== undefined ||
+    fields.sensor_last_reading_at !== undefined;
+  if (hasSensor) {
+    let state: SensorEvidence["state"] | undefined;
+    if (fields.sensor_state === undefined) {
+      need("sensor_state", `${EVIDENCE_FIELD_LABELS.sensor_state} is missing (live or muted).`);
+    } else {
+      state = parseSensorState(fields.sensor_state);
+      if (state === undefined) {
+        need(
+          "sensor_state",
+          `${EVIDENCE_FIELD_LABELS.sensor_state} must be live or muted, got "${fields.sensor_state}".`,
+        );
+      }
+    }
+    let lastReadingAt = fields.sensor_last_reading_at;
+    if (lastReadingAt !== undefined) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(lastReadingAt)) {
+        lastReadingAt = `${lastReadingAt}T00:00:00Z`;
+      }
+      if (!Number.isFinite(Date.parse(lastReadingAt))) {
+        need(
+          "sensor_last_reading_at",
+          `${EVIDENCE_FIELD_LABELS.sensor_last_reading_at} must be an ISO instant or a calendar day, got "${fields.sensor_last_reading_at}".`,
+        );
+        lastReadingAt = undefined;
+      }
+    }
+    if (state !== undefined) {
+      sensor = {
+        ...(fields.sensor_name ? { name: fields.sensor_name } : {}),
+        state,
+        ...(lastReadingAt ? { lastReadingAt } : {}),
+      };
+    }
+  }
+
   if (problems.length) {
     return { ok: false, problems };
   }
@@ -363,6 +470,8 @@ export function parseEvidence(fields: EvidenceFields, defaults: { stopName?: str
       },
       record,
       ...(citations.length ? { citations } : {}),
+      ...(providedThresholds.size ? { thresholds: thresholdOverrides } : {}),
+      ...(sensor ? { sensor } : {}),
     },
   };
 }
@@ -453,6 +562,22 @@ export function evidenceToFields(evidence: LandfallEvidence): EvidenceFields {
   }
   if (evidence.citations?.length) {
     fields.citation_urls = formatCitationField(evidence.citations);
+  }
+  if (evidence.sensor) {
+    if (evidence.sensor.name) {
+      fields.sensor_name = evidence.sensor.name;
+    }
+    fields.sensor_state = evidence.sensor.state;
+    if (evidence.sensor.lastReadingAt) {
+      fields.sensor_last_reading_at = evidence.sensor.lastReadingAt;
+    }
+  }
+  // Only the overrides actually set: an absent threshold field means the default applies.
+  for (const key of THRESHOLD_KEYS) {
+    const value = evidence.thresholds?.[key];
+    if (value !== undefined) {
+      fields[key] = String(value);
+    }
   }
   return fields;
 }

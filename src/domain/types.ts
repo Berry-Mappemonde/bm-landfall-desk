@@ -100,11 +100,41 @@ export interface VerdictSource {
   host: string;
 }
 
+/** The local sensor declared on the issue, when one is declared. Never a verdict input. */
+export interface SensorEvidence {
+  name?: string;
+  state: "live" | "muted";
+  /** ISO instant of the last reading, when recorded. */
+  lastReadingAt?: string;
+}
+
+/**
+ * How the sensor stands at assessment time. `state` is the effective state:
+ * a sensor declared live but silent for over 24 hours counts as muted.
+ * `badge` is "Muted Sensor / Prediction Only" exactly when `muted` is true.
+ */
+export interface SensorStatus {
+  name: string | null;
+  declaredState: "live" | "muted" | null;
+  state: "live" | "muted" | "unknown";
+  muted: boolean;
+  badge: string | null;
+  /** Declared live, but the last reading is older than the staleness limit. */
+  stale: boolean;
+  lastReadingAt: string | null;
+  lastReadingAgeHours: number | null;
+  detail: string;
+}
+
 export interface Assessment {
   caseId: string;
   name: string;
   verdict: Verdict;
   assessmentClock: string;
+  /** Sensor standing and, when muted, the prediction-only badge. Does not change the verdict. */
+  sensor: SensorStatus;
+  /** The gap and age thresholds this verdict was computed with, defaults included. */
+  thresholds: Thresholds;
   /** Full haversine, compared unrounded. Null when there is no official record. */
   gapKm: number | null;
   /** Half-up to 0.1 km, one decimal. */
@@ -157,7 +187,7 @@ export interface Evaluation {
 
 /**
  * The inputs of one landfall assessment, whatever their origin: the fields of a Jira issue,
- * the form of the issue panel, or one of the two built-in examples.
+ * the form of the issue panel, or one of the built-in examples.
  */
 export interface LandfallEvidence {
   stop: {
@@ -182,4 +212,11 @@ export interface LandfallEvidence {
   };
   /** Extra port pages entered on the issue. The record URL is cited separately. */
   citations?: Array<{ url: string; title?: string }>;
+  /**
+   * Threshold overrides entered on the issue. Only the thresholds actually set are present;
+   * an absent threshold keeps its default (`DEFAULT_THRESHOLDS` in `thresholds.ts`).
+   */
+  thresholds?: Partial<Thresholds>;
+  /** The declared local sensor, when the issue carries one. Absent means none declared. */
+  sensor?: SensorEvidence;
 }
