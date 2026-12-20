@@ -3,7 +3,7 @@ import { createRecommendedSubtask } from "../actions";
 import { asUserGraph } from "../graph";
 import { asUserClient } from "../jira";
 import { loadPanel, refreshConditions, savePanel } from "../panel";
-import { prepareTolokaBatch, recordGoldDecision, saveSampleReview } from "../review-assessment";
+import { prepareTolokaBatch, recordGoldDecision, saveRovoReading, saveSampleReview } from "../review-assessment";
 
 const resolver = new Resolver();
 
@@ -85,6 +85,13 @@ async function reviewResponse(
 resolver.define("saveSampleReview", async (request) => {
   const issue = currentIssue(request.context);
   const result = await saveSampleReview(asUserClient(), issue.ref);
+  return reviewResponse(issue, result);
+});
+
+resolver.define("saveRovoReading", async (request) => {
+  const issue = currentIssue(request.context);
+  const { expected, reply } = request.payload ?? {};
+  const result = await saveRovoReading(asUserClient(), issue.ref, expected, reply);
   return reviewResponse(issue, result);
 });
 

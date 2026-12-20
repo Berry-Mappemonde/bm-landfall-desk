@@ -16,11 +16,14 @@ import ForgeReconciler, {
   Stack,
   Text,
   Textfield,
+  TextArea,
   useForm,
   useProductContext,
 } from "@forge/react";
 import { invoke } from "@forge/bridge";
 import type { Assessment, CitationAuthority, Verdict } from "../domain/types";
+import { parseReadingReply } from "../domain/rovo-reading";
+import type { BlueIntelligenceReview } from "../domain/review";
 import type { PanelState } from "../panel";
 
 type FormValues = Record<string, string>;
@@ -227,6 +230,8 @@ const App = () => {
         <ReviewCard
           panel={panel}
           saving={saving}
+          issueRef={issue?.key || issue?.id || ""}
+          onReading={(reply) => onReviewAction("saveRovoReading", { reply })}
           onSample={() => onReviewAction("saveSampleReview")}
           onPrepareToloka={() => onReviewAction("prepareTolokaBatch")}
           onGold={(decision, note) => onReviewAction("recordGoldDecision", { decision, note })}
@@ -398,7 +403,44 @@ const AssessmentCard = (props: {
   );
 };
 
+const ReadingImport = (props: {
+  issueRef: string;
+  review: BlueIntelligenceReview;
+  saving: boolean;
+  onSave: (reply: string) => Promise<void>;
+}) => {
+  const [reply, setReply] = useState("");
+  const preview = parseReadingReply(reply, props.issueRef, props.review);
+  return (
+    <Stack space="space.100">
+      <Text>
+        Ask the Landfall Desk agent to review {props.issueRef}. Check that its reply is for
+        port {props.review.port.id}. Pasting a reply does not verify its author.
+      </Text>
+      <Label labelFor="rovo-reply">Rovo reply (JSON only)</Label>
+      <TextArea id="rovo-reply" value={reply} isDisabled={props.saving}
+        onChange={(event) => setReply(event.target.value)} />
+      {preview.ok ? (
+        <SectionMessage appearance="information" title="Check the reading before saving">
+          <Text>{preview.reading.verdict} — {preview.reading.rationale}</Text>
+          <Text>Citations: {preview.reading.citedEvidence.join(", ")}</Text>
+          <Text>Missing: {preview.reading.missing.join(", ") || "None listed"}</Text>
+          <Text>Saving adds the reading to this issue. It does not record Gold or start a campaign.</Text>
+        </SectionMessage>
+      ) : reply ? <Text>{preview.reason}</Text> : null}
+      <Inline space="space.100">
+        <Button isDisabled={props.saving || !preview.ok} onClick={() => props.onSave(reply)}>
+          Save reviewed reading
+        </Button>
+        <Button isDisabled={props.saving || !reply} onClick={() => setReply("")}>Clear</Button>
+      </Inline>
+    </Stack>
+  );
+};
+
 const ReviewCard = (props: {
+  issueRef: string;
+  onReading: (reply: string) => Promise<void>;
   panel: PanelState;
   saving: boolean;
   onSample: () => Promise<void>;
@@ -417,8 +459,8 @@ const ReviewCard = (props: {
       {review.status === "NOT_PRESENT" ? (
         <Stack space="space.100">
           <Text>
-            No doubtful-port review is saved on this issue yet. Load the labelled sample to see the
-            Rovo-first, Toloka and Gold loop without private data.
+            No doubtful-port review is saved on this issue yet. Load the labelled sample to see why
+            missing evidence blocks the review.
           </Text>
           <Button isDisabled={props.saving} onClick={() => props.onSample()}>
             Load sample Blue Intelligence review
@@ -446,7 +488,7 @@ const ReviewCard = (props: {
           </Inline>
           <Text>
             Tier {review.review.tier}. Blue Intelligence: {review.review.biVerdict}.
-            {review.review.rovo ? ` Rovo first: ${review.review.rovo.verdict}.` : " Rovo has not read this case yet."}
+            {review.review.rovo ? ` Saved reading: ${review.review.rovo.verdict}.` : " No Rovo reading has been saved."}
             {` Agreement: ${review.agreement === null ? "not proven" : review.agreement ? "yes" : "no"}.`}
           </Text>
           {review.review.doubtReasons.map((reason) => (
@@ -455,7 +497,12 @@ const ReviewCard = (props: {
           {review.review.evidence.map((item) => (
             <Text key={item.title}>{item.title}: {item.excerpt}</Text>
           ))}
-          {review.review.rovo ? <Text>Rovo rationale: {review.review.rovo.rationale}</Text> : null}
+          {review.review.rovo ? (
+            <Stack space="space.050">
+              <Text>Saved rationale: {review.review.rovo.rationale}</Text>
+              <Text>Citations: {review.review.rovo.citedEvidence.join(", ")}</Text>
+            </Stack>
+          ) : null}
           <Text>Toloka: {review.tolokaStatusLabel}. No campaign is launched and no money is spent by this app.</Text>
           <Text>Gold: {review.review.gold.decision}. Gold is a human decision; Rovo and Toloka never goldify.</Text>
           <Text>{review.recommendedAction}</Text>
@@ -464,11 +511,17 @@ const ReviewCard = (props: {
               <Text>Recorded {review.review.gold.decidedAt ?? "(time unavailable)"} by {review.review.gold.decidedByRole ?? "reviewer"}.</Text>
               {review.review.gold.note ? <Text>{review.review.gold.note}</Text> : null}
             </Stack>
-          ) : choice && choice.review === review ? (
+          ) : review.route === "ROVO_FIRST" && !review.review.sample && props.issueRef ? (
+            <ReadingImport key={JSON.stringify([props.issueRef, review.review])}
+              issueRef={props.issueRef} review={review.review} saving={props.saving} onSave={props.onReading} />
+          ) : review.route === "TOLOKA_REVIEW" && review.review.toloka.status === "not_prepared" ? (
+            <Button isDisabled={props.saving} onClick={() => props.onPrepareToloka()}>
+              Prepare Toloka batch (export, no spend)
+            </Button>
+          ) : review.route !== "READY_FOR_GOLD" ? null : choice && choice.review === review ? (
             <Stack space="space.100">
               <SectionMessage appearance="warning" title="Check your decision">
                 <Text>Record {choice.decision} for {review.review.port.name}? This panel cannot reverse a recorded decision.</Text>
-                {review.review.rovo?.missing.map((item) => <Text key={item}>Still missing: {item}</Text>)}
               </SectionMessage>
               <Label labelFor="decision-note">Why this decision? (optional, 500 characters)</Label>
               <Textfield id="decision-note" value={choice.note}
@@ -484,11 +537,6 @@ const ReviewCard = (props: {
             </Stack>
           ) : (
             <Inline space="space.100">
-              {review.review.toloka.status === "not_prepared" ? (
-                <Button isDisabled={props.saving} onClick={() => props.onPrepareToloka()}>
-                  Prepare Toloka batch (export, no spend)
-                </Button>
-              ) : null}
               <Button isDisabled={props.saving} onClick={() => setChoice({ review, decision: "confirmed", note: "" })}>
                 Confirm Gold
               </Button>

@@ -1,3 +1,4 @@
+import { parseReadingReply } from "./domain/rovo-reading";
 import {
   assessReview,
   parseReview,
@@ -14,7 +15,7 @@ export type IssueReview =
   | { status: "NOT_PRESENT"; property: typeof REVIEW_PROPERTY_KEY }
   | { status: "INCOMPLETE"; property: typeof REVIEW_PROPERTY_KEY; problems: string[] }
   | { status: "ERROR"; property: typeof REVIEW_PROPERTY_KEY; error: string }
-  | (ReviewAssessment & { property: typeof REVIEW_PROPERTY_KEY; tolokaExport: Record<string, unknown> });
+  | (ReviewAssessment & { property: typeof REVIEW_PROPERTY_KEY; tolokaExport: ReturnType<typeof tolokaExport> });
 
 async function readRaw(client: JiraClient, issueRef: string): Promise<unknown> {
   const ref = assertIssueRef(issueRef);
@@ -65,7 +66,7 @@ export async function saveSampleReview(client: JiraClient, issueRef: string): Pr
 type ReviewWrite = IssueReview | { status: "REFUSED"; reason: string };
 
 function changed(): ReviewWrite {
-  return { status: "REFUSED", reason: "Review changed or already completed. Check the latest review before continuing." };
+  return { status: "REFUSED", reason: "This action is unavailable for the current review. Check the latest route and evidence." };
 }
 
 /**
@@ -79,7 +80,25 @@ async function currentReview(client: JiraClient, issueRef: string, expected: unk
   const shown = parseReview(expected);
   if (!current.ok || !shown.ok || current.review.gold.decision !== "pending" ||
       JSON.stringify(shown.review) !== JSON.stringify(current.review)) return undefined;
-  return { review: current.review, raw: raw as BlueIntelligenceReview };
+  return { review: current.review, raw: raw as BlueIntelligenceReview, route: assessReview(current.review).route };
+}
+
+/** Import an existing reading only after a reviewer previews it in the panel.
+ * Neither the Rovo action nor this resolver invents a reading or sets independence. */
+export async function saveRovoReading(
+  client: JiraClient, issueRef: string, expected: unknown, reply: unknown,
+): Promise<ReviewWrite> {
+  const current = await currentReview(client, issueRef, expected);
+  if (!current || current.review.sample || current.route !== "ROVO_FIRST") return changed();
+  const parsed = parseReadingReply(reply, issueRef, current.review);
+  if (!parsed.ok) return { status: "REFUSED", reason: parsed.reason };
+  const updated = { ...current.raw, rovo: parsed.reading };
+  await writeReview(client, issueRef, updated);
+  const saved = await loadIssueReview(client, issueRef);
+  if (saved.status !== "ASSESSED" || JSON.stringify(saved.review.rovo) !== JSON.stringify(parsed.reading)) {
+    return { status: "REFUSED", reason: "Could not verify the saved reading. Check the latest review." };
+  }
+  return saved;
 }
 
 /** Prepare once. Never rewind a batch that is awaiting results or already imported. */
@@ -87,7 +106,7 @@ export async function prepareTolokaBatch(
   client: JiraClient, issueRef: string, expected: unknown,
 ): Promise<ReviewWrite> {
   const current = await currentReview(client, issueRef, expected);
-  if (!current || current.review.toloka.status !== "not_prepared") return changed();
+  if (!current || current.route !== "TOLOKA_REVIEW" || current.review.toloka.status !== "not_prepared") return changed();
   const { raw, review } = current;
   await writeReview(client, issueRef, {
     ...raw,
@@ -113,7 +132,7 @@ export async function recordGoldDecision(
     return { status: "REFUSED", reason: "Use a decision note of at most 500 characters." };
   }
   const current = await currentReview(client, issueRef, expected);
-  if (!current) return changed();
+  if (!current || current.route !== "READY_FOR_GOLD") return changed();
   await writeReview(client, issueRef, {
     ...current.raw,
     gold: {

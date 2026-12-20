@@ -48,8 +48,9 @@ it("rejects an oversized note and a missing snapshot before writing", async () =
 });
 
 it("preserves fields outside the panel schema without trusting the browser copy", async () => {
-  const client = jiraWith({ ...SAMPLE_REVIEW, externalReference: "saved" });
-  await prepareTolokaBatch(client, "LAND-12", { ...SAMPLE_REVIEW, externalReference: "unsaved" });
+  const complete = { ...SAMPLE_REVIEW, rovo: { ...SAMPLE_REVIEW.rovo!, missing: [] } };
+  const client = jiraWith({ ...complete, externalReference: "saved" });
+  await prepareTolokaBatch(client, "LAND-12", { ...complete, externalReference: "unsaved" });
   expect(client.calls.find(call => call.method === "PUT")?.body).toMatchObject({
     externalReference: "saved", toloka: { status: "batch_prepared" },
   });
