@@ -1,6 +1,6 @@
 ---
 name: assess-landfall
-description: Read-only landfall verdict (READY, NEEDS_REVIEW or BLOCKED) for a Jira issue from the BM Landfall Desk Forge app. Use when a user asks whether the port call (landfall) on a Jira issue is ready for validation, why it is blocked, or which source the verdict used. Call the assess-landfall action with an issue key, or with caseId ajaccio or marigot for a built-in example.
+description: Read-only landfall verdict (READY, NEEDS_REVIEW or BLOCKED) for a Jira issue from the BM Landfall Desk Forge app. Use when a user asks whether the port call (landfall) on a Jira issue is ready for validation, why it is blocked, or which source the verdict used. Call the assess-landfall action with an issue key, or with a caseId (ajaccio, marigot, or an example escale id such as saint-pierre) for a built-in example.
 ---
 
 # BM Landfall Desk — `assess-landfall` Skill
@@ -22,7 +22,7 @@ Read a Jira issue's landfall evidence and return a deterministic verdict (`READY
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | `issueKey` | `string` | no | Jira issue key (e.g. `LAND-12`). When omitted, the issue the user is viewing (`context.jira.issueKey`) is used. |
-| `caseId` | `string` | no | Built-in example: `ajaccio` or `marigot`. Evaluates the example at the bundle clock (`2026-12-06`) without calling Jira. |
+| `caseId` | `string` | no | Built-in example: `ajaccio`, `marigot`, or an example escale id (`la-rochelle`, `pointe-a-pitre`, `fort-de-france`, `saint-pierre`, `le-port-reunion`, `noumea`, `papeete`). Evaluates the example at the bundle clock (`2026-12-06`) without calling Jira. Example escales carry no official record, so they assess `NEEDS_REVIEW` (`NO_OFFICIAL_RECORD`). |
 
 Only one of `issueKey` or `caseId` is used. If neither is provided, the action returns an error asking for an issue key or a `caseId`.
 
@@ -30,7 +30,7 @@ Only one of `issueKey` or `caseId` is used. If neither is provided, the action r
 
 ## Outputs
 
-Every example below is real output of `runAssessment` in `src/rovo.ts` at clock `2026-12-06`, with a fake Jira client and no Teamwork Graph context (so `graph` is `UNAVAILABLE`).
+Every example below is real output of `runAssessment` in `src/rovo.ts` at clock `2026-12-06`, with a fake Jira client, no Teamwork Graph context (so `graph` is `UNAVAILABLE`) and no live-conditions connector wired (so `liveConditions` is `UNAVAILABLE`; in production the handler wires the Open-Meteo fetch, see Limits).
 
 ### Success (`status: "ASSESSED"`)
 
@@ -47,6 +47,8 @@ Issue `LAND-12` whose description holds the Ajaccio example lines (the lines the
     "name": "Ajaccio (Corse)",
     "verdict": "READY",
     "assessmentClock": "2026-12-06",
+    "sensor": {"name": null, "declaredState": null, "state": "unknown", "muted": false, "badge": null, "stale": false, "lastReadingAt": null, "lastReadingAgeHours": null, "detail": "No sensor evidence on this issue; the verdict rests on the record evidence alone."},
+    "thresholds": {"review_gap_km": 1, "block_gap_km": 5, "review_age_days": 180, "block_age_days": 365},
     "gapKm": 0.8047428022398733,
     "gapKmDisplay": "0.8",
     "ageDays": 102,
@@ -69,7 +71,8 @@ Issue `LAND-12` whose description holds the Ajaccio example lines (the lines the
     ]
   },
   "evidenceOrigin": {"stop_name": "description", "stop_lat": "description", "stop_lon": "description", "stop_zone_mrgid": "description", "stop_zone_name": "description", "record_id": "description", "record_name": "description", "record_lat": "description", "record_lon": "description", "record_zone_mrgid": "description", "record_zone_name": "description", "record_extracted_at": "description", "record_validated": "description", "record_url": "description", "citation_urls": "description"},
-  "graph": {"status": "UNAVAILABLE", "reason": "Teamwork Graph was not called (no cloud id or issue id)."}
+  "graph": {"status": "UNAVAILABLE", "reason": "Teamwork Graph was not called (no cloud id or issue id)."},
+  "liveConditions": {"status": "UNAVAILABLE", "source": "Open-Meteo", "reason": "Live conditions were not requested for this assessment. The landfall verdict does not depend on live conditions."}
 }
 ```
 
@@ -109,7 +112,7 @@ Issue `LAND-13` whose description has only `Record latitude: 41.9`.
 }
 ```
 
-### Built-in Example (`caseId: "ajaccio" | "marigot"`)
+### Built-in Example (`caseId: "ajaccio" | "marigot" | <example escale id>`)
 
 ```json
 {
@@ -130,14 +133,16 @@ No `evidenceOrigin` and no `graph` key: an example never reads Jira or Teamwork 
 
 Evaluated against the **server's current UTC day** (`assessmentClock`). The model-supplied date is ignored.
 
+The gap and age limits are thresholds the issue can override (fields `Review gap km`, `Block gap km`, `Review age days`, `Block age days`; see Required Fields). The table shows the defaults. `assessment.thresholds` always reports the thresholds actually used, and the reason details and `recommendedAction` quote those values.
+
 | Verdict | Condition (any) | Reason Codes (order) |
 |---------|-----------------|----------------------|
 | `BLOCKED` | Stop EEZ MRGID ≠ Record EEZ MRGID (including null stop zone with record present) | `ZONE_MISMATCH` |
-| `BLOCKED` | Unrounded haversine gap > 5 km | `GAP_OVER_LIMIT` |
-| `BLOCKED` | Record age > 365 days | `SOURCE_EXPIRED` |
+| `BLOCKED` | Unrounded haversine gap > block gap threshold (default 5 km) | `GAP_OVER_LIMIT` |
+| `BLOCKED` | Record age > block age threshold (default 365 days) | `SOURCE_EXPIRED` |
 | `NEEDS_REVIEW` | Record not validated | `NOT_VALIDATED` |
-| `NEEDS_REVIEW` | 1 km ≤ Unrounded gap ≤ 5 km | `GAP_REVIEW` |
-| `NEEDS_REVIEW` | 180 ≤ Record age ≤ 365 days | `SOURCE_AGING` |
+| `NEEDS_REVIEW` | Review gap threshold (default 1 km) ≤ Unrounded gap ≤ block gap threshold (default 5 km) | `GAP_REVIEW` |
+| `NEEDS_REVIEW` | Review age threshold (default 180 days) ≤ Record age ≤ block age threshold (default 365 days) | `SOURCE_AGING` |
 | `NEEDS_REVIEW` | No official record provided | `NO_OFFICIAL_RECORD` |
 | `NEEDS_REVIEW` | `extracted_at` unparsable or after reference date | `SOURCE_DATE_INVALID` |
 | `READY` | None of the above | — |
@@ -177,6 +182,8 @@ The first source that provides a field wins. The panel reports a count per origi
 | Record latitude, longitude, zone MRGID, extracted at, validated | all five if any record field given | Partly filled record = problem, never guessed |
 | Record extracted at | if record given | ISO instant (`2026-08-26T11:14:21Z`) or calendar day (`2026-08-26` → `2026-08-26T00:00:00Z`) |
 | Record validated | if record given | `yes`/`true`/`oui`/`y`/`1` or `no`/`false`/`non`/`n`/`0` |
+| Review gap km, Block gap km, Review age days, Block age days | no | Verdict thresholds, each optional on its own; a blank field keeps the default (1 km, 5 km, 180 days, 365 days). A set threshold must be a positive finite number (decimal comma accepted), and each review threshold must be less than its block threshold, defaults included. An invalid threshold makes the evidence `INCOMPLETE` with the exact problem; no verdict is computed from it |
+| Sensor name, Sensor state, Sensor last reading at | no | Local sensor (`live` or `muted`; `muet`, `en ligne` and the alias label `Sensor reading` are read too). Any sensor field makes the state required; an unusable state or reading time is `INCOMPLETE`. The sensor never changes the verdict: a muted sensor, or one declared live but silent for over 24 hours, sets `assessment.sensor.badge` to `Muted Sensor / Prediction Only` (panel lozenge, agent and MCP output alike) and the recommended action says the verdict is a prediction not confirmed by a live reading |
 | Port citation URLs | no | Background pages only. An entry is `URL` or `URL \| title`; entries are separated by ` \|\| `. Only the first ` \| ` separates the URL, so a title may contain ` \| `. A field with no ` \| ` is read as space-separated URLs. The record URL is the verdict source and is not listed again |
 
 ---
@@ -184,11 +191,11 @@ The first source that provides a field wins. The panel reports a count per origi
 ## Limits
 
 - **Read-only**: no Jira writes, no property writes, no subtask creation.
-- **No external calls**: does not fetch citation URLs and calls no maritime API. It reads only Jira and, optionally, Teamwork Graph.
+- **One external call**: live wind/temperature at the stop from the public Open-Meteo forecast API (no key, single egress host `api.open-meteo.com` in `manifest.yml`, stop coordinates rounded to 2 decimals, 2.5 s timeout). It is context only (`liveConditions` beside the assessment): an absent, slow or malformed feed is `UNAVAILABLE` and the verdict is identical either way. Citation URLs are never fetched. Built-in examples request no live conditions (pinned clock).
 - **No date input**: assessment clock is the server's current UTC day (`new Date()`).
 - **Teamwork Graph optional**: calls `jiraWorkItemComments` curated query as the current user; `UNAVAILABLE` or missing scopes leave the verdict unchanged.
 - **Forge runtime**: Node.js 22 (`nodejs22.x`).
-- **Scopes used**: `read:jira-work`, `read:graph:issue:jira`, `read:graph:issue-comment:jira` (the last two only for optional graph context).
+- **Scopes used**: `read:jira-work`, `read:graph:issue:jira`, `read:graph:issue-comment:jira` (the last two only for optional graph context), plus the `api.open-meteo.com` egress entry (no OAuth scope for a public feed).
 
 ---
 
@@ -238,7 +245,7 @@ Exposed to custom agents in Rovo Studio.
 
 ```bash
 npm ci
-npm test          # vitest run — 112 tests passed, 8 files
+npm test          # vitest run — 137 tests passed, 11 files
 npm run typecheck # tsc --noEmit — exits 0
 ```
 
@@ -249,6 +256,7 @@ The test suite covers:
 - Arbitrary-input assessment (300 pseudo-random inputs vs PICO evaluator)
 - Rovo action against a fake Jira client (issue reads, examples, incomplete, error)
 - Subtask idempotency and seed function
+- Muted-sensor badge, example escales, and the live-conditions connector against a fake fetch
 - Manifest validation
 
 ---
@@ -262,8 +270,11 @@ The test suite covers:
 | `src/domain/evaluator.ts` | `evaluateHarbor`, `assessEvidence` — verdict rules, haversine, age, verdict source, citations |
 | `src/domain/citations.ts` | `citationAuthority`, `rankPortCitations` |
 | `src/domain/evidence.ts` | Reading/parsing evidence from property, fields, description |
+| `src/domain/thresholds.ts` | Default verdict thresholds, their labels and validation |
 | `src/domain/types.ts` | Shared TypeScript types (`Assessment`, `PortCitation`, `VerdictSource`, `Verdict`, `ReasonCode`, ...) |
-| `src/domain/cases.ts` | Built-in examples (`ajaccio`, `marigot`) and bundle clock |
+| `src/domain/cases.ts` | Built-in examples (bundle cases + example escales) and bundle clock |
+| `src/domain/sensor.ts` | Sensor standing and the Muted Sensor / Prediction Only badge |
+| `src/live-conditions.ts` | Live-conditions connector (Open-Meteo) with offline fallback |
 | `src/actions.ts` | Idempotent subtask creation (panel button only, not the action) |
 | `manifest.yml` | `action` module, `rovo:agent`, `rovo:mcp`, `app.rovo` metadata |
 | `tests/` | Full test suite |

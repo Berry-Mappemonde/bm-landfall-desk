@@ -157,6 +157,8 @@ const App = () => {
         />
       ) : null}
 
+      {panel ? <LiveConditionsCard live={panel.liveConditions} /> : null}
+
       {panel ? <GraphContextCard graph={panel.graph} /> : null}
 
       {panel && result?.status !== "ERROR" ? (
@@ -165,7 +167,14 @@ const App = () => {
           <Text>
             Saved on this issue as the {panel.evidenceProperty} issue property. Without a saved
             property, the panel reads description lines such as "Stop latitude: 41.9192" and fields named
-            like the labels below.
+            like the labels below. The four threshold fields are optional: leave one blank to keep its
+            default (review gap {panel.defaultThresholds.review_gap_km} km, block gap{" "}
+            {panel.defaultThresholds.block_gap_km} km, review age{" "}
+            {panel.defaultThresholds.review_age_days} days, block age{" "}
+            {panel.defaultThresholds.block_age_days} days). Each review threshold must stay below its
+            block threshold. The sensor fields are optional: declare the local sensor as live or
+            muted with its last reading time, and a muted (or long-silent) sensor shows the
+            "Muted Sensor / Prediction Only" badge. The sensor never changes the verdict.
           </Text>
           <Inline space="space.100">
             {panel.examples.map((example) => (
@@ -176,7 +185,7 @@ const App = () => {
                   setSeed((current) => ({ key: current.key + 1, values: example.fields as FormValues }));
                 }}
               >
-                Prefill: {example.label}
+                Prefill: {example.label}{example.kind === "escale" ? " (example escale)" : ""}
               </Button>
             ))}
           </Inline>
@@ -246,9 +255,28 @@ const AssessmentCard = (props: {
         <Lozenge appearance={lozengeAppearance(assessment.verdict)} isBold>
           {assessment.verdict}
         </Lozenge>
+        {assessment.sensor.badge ? (
+          <Lozenge appearance="moved" isBold>
+            {assessment.sensor.badge}
+          </Lozenge>
+        ) : null}
       </Inline>
+      {assessment.sensor.declaredState ? (
+        <Text>
+          Sensor{assessment.sensor.name ? ` ${assessment.sensor.name}` : ""}: {assessment.sensor.state}
+          {assessment.sensor.lastReadingAt
+            ? `, last reading ${assessment.sensor.lastReadingAt}`
+            : ", no last reading recorded"}
+          . {assessment.sensor.detail}
+        </Text>
+      ) : null}
       {assessment.gapKmDisplay ? <Text>Gap {assessment.gapKmDisplay} km</Text> : null}
       {assessment.ageDays !== null ? <Text>Record age {assessment.ageDays} days</Text> : null}
+      <Text>
+        Thresholds used: review gap {assessment.thresholds.review_gap_km} km, block gap{" "}
+        {assessment.thresholds.block_gap_km} km, review age {assessment.thresholds.review_age_days}{" "}
+        days, block age {assessment.thresholds.block_age_days} days.
+      </Text>
       {origins ? <Text>Evidence read from: {origins}.</Text> : null}
       <Text>{assessment.recommendedAction}</Text>
       {assessment.reasons.map((reason) => (
@@ -292,6 +320,27 @@ const AssessmentCard = (props: {
           {props.pendingSubtask ? "Creating…" : "Create the recommended subtask"}
         </Button>
       ) : null}
+    </Stack>
+  );
+};
+
+const LiveConditionsCard = (props: { live: PanelState["liveConditions"] }) => {
+  const { live } = props;
+  if (live.status === "UNAVAILABLE") {
+    return (
+      <SectionMessage appearance="information" title="Live conditions">
+        <Text>{live.reason}</Text>
+      </SectionMessage>
+    );
+  }
+  return (
+    <Stack space="space.100">
+      <Heading size="small">Live conditions ({live.source})</Heading>
+      <Text>
+        Wind {live.windSpeedKmh} km/h from {live.windDirectionDeg}°, gusts {live.windGustsKmh}{" "}
+        km/h, {live.temperatureC} °C at {live.observedAt} (stop rounded to {live.latitude},{" "}
+        {live.longitude}). Context only: the landfall verdict does not depend on live conditions.
+      </Text>
     </Stack>
   );
 };

@@ -119,6 +119,16 @@ describe("saveEvidence and the panel", () => {
     expect(client.calls).toHaveLength(0);
   });
 
+  it("rejects an invalid threshold and writes nothing", async () => {
+    const client = fakeJira([]);
+    const saved = await saveEvidence(client, "LAND-6", { ...values, review_gap_km: "10" }, NOW);
+    expect(saved.ok).toBe(false);
+    expect("problems" in saved && saved.problems).toEqual([
+      { field: "review_gap_km", message: "Review gap km (10) must be less than Block gap km (5)." },
+    ]);
+    expect(client.calls).toHaveLength(0);
+  });
+
   it("stores only what was entered as the issue property, then assesses again", async () => {
     let stored: unknown;
     const client = fakeJira([
@@ -163,8 +173,30 @@ describe("saveEvidence and the panel", () => {
     const panel = await loadPanel(client, "LAND-7", NOW);
     expect(panel.result.status).toBe("INCOMPLETE");
     expect(panel.assessmentClock).toBe("2026-12-06");
-    expect(panel.examples.map((example) => example.id)).toEqual(["ajaccio", "marigot"]);
+    expect(panel.examples.map((example) => example.id)).toEqual([
+      "ajaccio",
+      "marigot",
+      "la-rochelle",
+      "pointe-a-pitre",
+      "fort-de-france",
+      "saint-pierre",
+      "le-port-reunion",
+      "noumea",
+      "papeete",
+    ]);
     expect(panel.formFields.filter((field) => field.required).map((field) => field.key)).toEqual(["stop_lat", "stop_lon"]);
+    expect(panel.formFields.slice(-4)).toEqual([
+      { key: "review_gap_km", label: "Review gap km", required: false },
+      { key: "block_gap_km", label: "Block gap km", required: false },
+      { key: "review_age_days", label: "Review age days", required: false },
+      { key: "block_age_days", label: "Block age days", required: false },
+    ]);
+    expect(panel.defaultThresholds).toEqual({
+      review_gap_km: 1,
+      block_gap_km: 5,
+      review_age_days: 180,
+      block_age_days: 365,
+    });
     const failed = await savePanel(client, "LAND-7", {}, NOW);
     expect(failed.ok).toBe(false);
     expect(!failed.ok && failed.problems.length).toBeGreaterThan(0);
@@ -216,7 +248,8 @@ describe("the Rovo action reads the issue, read-only", () => {
 
     const noIssue = (await runAssessment({}, { client: () => fakeJira([]), now: () => NOW })) as { error: string; exampleIds: string[] };
     expect(noIssue.error).toContain("issueKey is required");
-    expect(noIssue.exampleIds).toEqual(["ajaccio", "marigot"]);
+    expect(noIssue.exampleIds).toContain("saint-pierre");
+    expect(noIssue.exampleIds.slice(0, 2)).toEqual(["ajaccio", "marigot"]);
   });
 
   it("reports an unreadable issue without throwing", async () => {
