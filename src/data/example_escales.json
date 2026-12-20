@@ -1,0 +1,86 @@
+{
+  "escales": [
+    {
+      "id": "la-rochelle",
+      "name": "La Rochelle",
+      "sensor": {
+        "lastReadingAt": "2026-12-05T18:00:00Z",
+        "name": "Minimes harbour station (example)",
+        "state": "live"
+      },
+      "stop": {
+        "lat": 46.141,
+        "lon": -1.17,
+        "name": "La Rochelle (port des Minimes)"
+      },
+      "territory": "Charente-Maritime, metropolitan France (expedition departure port)"
+    },
+    {
+      "id": "pointe-a-pitre",
+      "name": "Pointe-à-Pitre",
+      "stop": {
+        "lat": 16.241,
+        "lon": -61.533,
+        "name": "Pointe-à-Pitre (port)"
+      },
+      "territory": "Guadeloupe"
+    },
+    {
+      "id": "fort-de-france",
+      "name": "Fort-de-France",
+      "stop": {
+        "lat": 14.603,
+        "lon": -61.065,
+        "name": "Fort-de-France (port)"
+      },
+      "territory": "Martinique"
+    },
+    {
+      "id": "saint-pierre",
+      "name": "Saint-Pierre",
+      "sensor": {
+        "lastReadingAt": "2026-11-28T06:00:00Z",
+        "name": "Saint-Pierre tide gauge (example)",
+        "state": "muted"
+      },
+      "stop": {
+        "lat": 46.78,
+        "lon": -56.18,
+        "name": "Saint-Pierre (port)"
+      },
+      "territory": "Saint-Pierre-et-Miquelon"
+    },
+    {
+      "id": "le-port-reunion",
+      "name": "Le Port",
+      "stop": {
+        "lat": -20.935,
+        "lon": 55.29,
+        "name": "Le Port (port ouest)"
+      },
+      "territory": "La Réunion"
+    },
+    {
+      "id": "noumea",
+      "name": "Nouméa",
+      "stop": {
+        "lat": -22.275,
+        "lon": 166.438,
+        "name": "Nouméa (port Moselle)"
+      },
+      "territory": "Nouvelle-Calédonie"
+    },
+    {
+      "id": "papeete",
+      "name": "Papeete",
+      "stop": {
+        "lat": -17.535,
+        "lon": -149.57,
+        "name": "Papeete (port)"
+      },
+      "territory": "Polynésie française"
+    }
+  ],
+  "note": "Example escales of the Berry-Mappemonde expedition, beyond the two PICO bundle cases (Ajaccio, Marigot) in landfall_cases.json. These are clearly examples, not official records: each stop position is an illustrative port-area coordinate rounded to 3 decimals, no EEZ MRGID and no official port record are supplied, and nothing here is copied from the PICO bundle. Assessed as-is, every escale is NEEDS_REVIEW (NO_OFFICIAL_RECORD) until a real record is entered on the issue, which is exactly the state of a planned escale whose evidence has not been gathered yet. Sensor entries are examples too, pinned to the bundle clock 2026-12-06.",
+  "schema": "bm-landfall-desk/example-escales@1"
+}

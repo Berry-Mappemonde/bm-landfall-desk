@@ -363,7 +363,7 @@ describe("assessment of arbitrary inputs", () => {
   });
 });
 
-describe("the two built-in cases are example inputs", () => {
+describe("the built-in cases and example escales are example inputs", () => {
   it("assess identically through the generic path and through the example path", () => {
     for (const landfall of landfallCases) {
       const generic = assessEvidence(evidenceFromCase(landfall), NOW, { id: landfall.id, name: landfall.name });
@@ -373,7 +373,17 @@ describe("the two built-in cases are example inputs", () => {
   });
 
   it("round-trip through form fields, description lines and parsing to the same verdicts", () => {
-    const expected: Record<string, string> = { ajaccio: "READY", marigot: "BLOCKED" };
+    const expected: Record<string, string> = {
+      ajaccio: "READY",
+      marigot: "BLOCKED",
+      "la-rochelle": "NEEDS_REVIEW",
+      "pointe-a-pitre": "NEEDS_REVIEW",
+      "fort-de-france": "NEEDS_REVIEW",
+      "saint-pierre": "NEEDS_REVIEW",
+      "le-port-reunion": "NEEDS_REVIEW",
+      noumea: "NEEDS_REVIEW",
+      papeete: "NEEDS_REVIEW",
+    };
     for (const example of exampleInputs()) {
       const viaLines = fieldsFromDescription(fieldsToDescriptionLines(example.fields).join("\n"));
       expect(viaLines).toEqual(example.fields);
@@ -389,5 +399,187 @@ describe("the two built-in cases are example inputs", () => {
   it("prefills Marigot with the EEZ conflict of the stop zone against the record zone", () => {
     const marigot = exampleInputs().find((example) => example.id === "marigot");
     expect(marigot?.fields).toMatchObject({ stop_zone_mrgid: "8495", record_zone_mrgid: "8412", record_validated: "yes" });
+  });
+});
+
+describe("configurable thresholds", () => {
+  it("keeps the defaults, and the default texts, when no threshold field is set", () => {
+    const result = assess(BASE);
+    expect(result.verdict).toBe("READY");
+    expect(result.thresholds).toEqual({ review_gap_km: 1, block_gap_km: 5, review_age_days: 180, block_age_days: 365 });
+    expect(result.thresholds).toEqual(DEFAULT_THRESHOLDS);
+    expect(result.recommendedAction).toBe(
+      "Offer this landfall for human validation. The stop and the validated record share an EEZ, the unrounded gap is under 1 km, and the record is fresher than 180 days.",
+    );
+    const review = assess({ ...BASE, record_lat: "41.9492" });
+    expect(review.reasons[0].detail).toContain("which is from 1 km through 5 km.");
+    expect(review.recommendedAction).toContain("The unrounded gap is between 1 and 5 km.");
+  });
+
+  it("turns READY into NEEDS_REVIEW when the review gap is tightened under the gap", () => {
+    // BASE gap is 0.8 km: READY at the default 1 km, GAP_REVIEW once review starts at 0.5 km.
+    const result = assess({ ...BASE, review_gap_km: "0.5" });
+    expect(result.verdict).toBe("NEEDS_REVIEW");
+    expect(result.reasons.map((reason) => reason.code)).toEqual(["GAP_REVIEW"]);
+    expect(result.thresholds).toEqual({ ...DEFAULT_THRESHOLDS, review_gap_km: 0.5 });
+    expect(result.reasons[0].detail).toContain("which is from 0.5 km through 5 km.");
+    expect(result.recommendedAction).toContain("The unrounded gap is between 0.5 and 5 km.");
+  });
+
+  it("turns NEEDS_REVIEW into BLOCKED when the block gap is tightened under the gap", () => {
+    // record_lat 41.9492 puts the gap near 3.3 km: GAP_REVIEW by default, over a 3 km block limit.
+    expect(assess({ ...BASE, record_lat: "41.9492" }).verdict).toBe("NEEDS_REVIEW");
+    const result = assess({ ...BASE, record_lat: "41.9492", block_gap_km: "3" });
+    expect(result.verdict).toBe("BLOCKED");
+    expect(result.reasons.map((reason) => reason.code)).toEqual(["GAP_OVER_LIMIT"]);
+    expect(result.thresholds).toEqual({ ...DEFAULT_THRESHOLDS, block_gap_km: 3 });
+    expect(result.reasons[0].detail).toContain("which is over 3 km.");
+    expect(result.recommendedAction).toContain("more than 3 km apart");
+  });
+
+  it("applies custom age thresholds, with dynamic reason and action texts", () => {
+    // BASE record is 102 days old at NOW.
+    const aging = assess({ ...BASE, review_age_days: "90" });
+    expect(aging.verdict).toBe("NEEDS_REVIEW");
+    expect(aging.reasons.map((reason) => reason.code)).toEqual(["SOURCE_AGING"]);
+    expect(aging.reasons[0].detail).toContain("which is from 90 through 365 days.");
+    expect(aging.recommendedAction).toContain("The record is 90 to 365 days old.");
+
+    const expired = assess({ ...BASE, review_age_days: "90", block_age_days: "100" });
+    expect(expired.verdict).toBe("BLOCKED");
+    expect(expired.reasons.map((reason) => reason.code)).toEqual(["SOURCE_EXPIRED"]);
+    expect(expired.thresholds).toEqual({ ...DEFAULT_THRESHOLDS, review_age_days: 90, block_age_days: 100 });
+    expect(expired.reasons[0].detail).toContain("which is over 100 days.");
+    expect(expired.recommendedAction).toContain("older than 100 days");
+  });
+
+  it("rejects thresholds that are not positive finite numbers", () => {
+    for (const fields of [
+      { review_gap_km: "0" },
+      { review_gap_km: "-1" },
+      { block_gap_km: "abc" },
+      { review_age_days: "Infinity" },
+      { block_age_days: "NaN" },
+      { block_gap_km: "9".repeat(400) },
+    ]) {
+      const parsed = parseEvidence({ ...BASE, ...fields });
+      expect(parsed.ok, JSON.stringify(fields)).toBe(false);
+      if (!parsed.ok) {
+        expect(parsed.problems).toHaveLength(1);
+        expect(parsed.problems[0].message).toContain("must be a positive finite number");
+      }
+    }
+    // Also with no record at all: a bad threshold is reported, never silently ignored.
+    const noRecord = parseEvidence({ stop_lat: "18.0829", stop_lon: "-63.0922", review_gap_km: "0" });
+    expect(noRecord.ok).toBe(false);
+    if (!noRecord.ok) {
+      expect(noRecord.problems.map((problem) => problem.field)).toEqual(["review_gap_km"]);
+    }
+  });
+
+  it("rejects a review threshold that is not below its block threshold, defaults included", () => {
+    const cases: Array<[EvidenceFields, string, string]> = [
+      // One side set, judged against the default on the other side.
+      [{ review_gap_km: "5" }, "review_gap_km", "Review gap km (5) must be less than Block gap km (5)."],
+      [{ review_gap_km: "10" }, "review_gap_km", "Review gap km (10) must be less than Block gap km (5)."],
+      [{ block_gap_km: "0.5" }, "block_gap_km", "Review gap km (1) must be less than Block gap km (0.5)."],
+      [{ review_age_days: "365" }, "review_age_days", "Review age days (365) must be less than Block age days (365)."],
+      [{ block_age_days: "180" }, "block_age_days", "Review age days (180) must be less than Block age days (180)."],
+      // Both sides set.
+      [
+        { review_age_days: "400", block_age_days: "300" },
+        "review_age_days",
+        "Review age days (400) must be less than Block age days (300).",
+      ],
+    ];
+    for (const [fields, field, message] of cases) {
+      const parsed = parseEvidence({ ...BASE, ...fields });
+      expect(parsed.ok, JSON.stringify(fields)).toBe(false);
+      if (!parsed.ok) {
+        expect(parsed.problems).toEqual([{ field, message }]);
+      }
+    }
+  });
+
+  it("never produces a verdict from invalid thresholds given programmatically", () => {
+    const parsed = parseEvidence(BASE);
+    if (!parsed.ok) {
+      throw new Error("BASE must parse");
+    }
+    expect(() =>
+      assessEvidence({ ...parsed.evidence, thresholds: { review_gap_km: 10 } }, NOW, { id: "x" }),
+    ).toThrow("Review gap km (10) must be less than Block gap km (5).");
+    expect(() =>
+      assessEvidence({ ...parsed.evidence, thresholds: { block_age_days: Number.NaN } }, NOW, { id: "x" }),
+    ).toThrow("Block age days must be a positive finite number");
+    expect(() =>
+      evaluateHarbor({
+        reference_date: "2026-12-06",
+        thresholds: { ...DEFAULT_THRESHOLDS, review_gap_km: 0 },
+        route_stop: { lat: 0, lon: 0 },
+        stop_zone_mrgid: null,
+        primary_record: null,
+      }),
+    ).toThrow("Review gap km must be a positive finite number");
+  });
+
+  it("round-trips threshold overrides through fields and description lines", () => {
+    const fields: EvidenceFields = {
+      ...BASE,
+      review_gap_km: "0,5",
+      block_gap_km: "3",
+      review_age_days: "90",
+      block_age_days: "100",
+    };
+    const parsed = parseEvidence(fields);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    expect(parsed.evidence.thresholds).toEqual({
+      review_gap_km: 0.5,
+      block_gap_km: 3,
+      review_age_days: 90,
+      block_age_days: 100,
+    });
+    const back = evidenceToFields(parsed.evidence);
+    expect(back).toMatchObject({
+      review_gap_km: "0.5",
+      block_gap_km: "3",
+      review_age_days: "90",
+      block_age_days: "100",
+    });
+    const lines = fieldsToDescriptionLines(back);
+    expect(lines).toContain("Review gap km: 0.5");
+    expect(lines).toContain("Block age days: 100");
+    const again = parseEvidence(fieldsFromDescription(lines.join("\n")));
+    expect(again.ok).toBe(true);
+    if (again.ok) {
+      expect(again.evidence.thresholds).toEqual(parsed.evidence.thresholds);
+      expect(assessEvidence(again.evidence, NOW, { id: "x" }).verdict).toBe(
+        assessEvidence(parsed.evidence, NOW, { id: "x" }).verdict,
+      );
+    }
+    // The labels alone, as a user would write them in a description.
+    expect(
+      fieldsFromDescription("Review gap km: 0.5\nBlock gap km: 3\nReview age days: 90\nBlock age days: 100"),
+    ).toEqual({ review_gap_km: "0.5", block_gap_km: "3", review_age_days: "90", block_age_days: "100" });
+  });
+
+  it("stores only the thresholds actually set, so the rest keep following the defaults", () => {
+    const parsed = parseEvidence({ ...BASE, block_age_days: "730" });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.evidence.thresholds).toEqual({ block_age_days: 730 });
+      const fields = evidenceToFields(parsed.evidence);
+      expect(fields.block_age_days).toBe("730");
+      expect(fields.review_gap_km).toBeUndefined();
+      expect(fields.block_gap_km).toBeUndefined();
+      expect(fields.review_age_days).toBeUndefined();
+      expect(assessEvidence(parsed.evidence, NOW, { id: "x" }).thresholds).toEqual({
+        ...DEFAULT_THRESHOLDS,
+        block_age_days: 730,
+      });
+    }
   });
 });

@@ -2,10 +2,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import raw from "../src/data/landfall_cases.json";
 import { landfallCases } from "../src/domain/cases";
-import * as citationsModule from "../src/domain/citations";
 import { citationAuthority, publisherHost, rankPortCitations } from "../src/domain/citations";
 import { assessEvidence, assessmentDate, evaluateLandfall } from "../src/domain/evaluator";
-import { EVIDENCE_FIELD_KEYS, evidenceFromCase, evidenceToFields, fieldsFromDescription, parseEvidence } from "../src/domain/evidence";
+import { evidenceFromCase, evidenceToFields, parseEvidence } from "../src/domain/evidence";
 import { handler as rovoHandler } from "../src/rovo";
 
 const NOW = assessmentDate("2026-12-06");
@@ -75,47 +74,6 @@ describe("port citation authority", () => {
     expect(citationAuthority(AJACCIO_CCI)).toBe("other");
     expect(citationAuthority("https://www.navily.com/port")).toBe("other");
     expect(citationAuthority("https://example.com/blogs/note")).toBe("other");
-  });
-});
-
-describe("no sensor feature for the Codegeist submission", () => {
-  it("has no sensor status, badge or Sensor reading field", () => {
-    expect(Object.keys(citationsModule)).not.toContain("sensorStatus");
-    expect(Object.keys(citationsModule)).not.toContain("MUTED_SENSOR_BADGE");
-    expect(Object.keys(citationsModule)).not.toContain("needsHumanVerification");
-    expect(EVIDENCE_FIELD_KEYS as readonly string[]).not.toContain("sensor_reading");
-    const ajaccio = evaluateLandfall(landfallCases.find((item) => item.id === "ajaccio")!, NOW);
-    expect(ajaccio).not.toHaveProperty("sensor");
-  });
-
-  it("ignores a Sensor reading line and keeps the verdict", () => {
-    const fields = {
-      stop_lat: "41.9192",
-      stop_lon: "8.7386",
-      stop_zone_mrgid: "5677",
-      record_lat: "41.9263991",
-      record_lon: "8.7376029",
-      record_zone_mrgid: "5677",
-      record_extracted_at: "2026-08-26T11:14:21Z",
-      record_validated: "yes",
-    };
-    const plain = parseEvidence(fields);
-    const withLine = parseEvidence({ ...fields, ...fieldsFromDescription("Sensor reading: muted") });
-    expect(plain.ok && withLine.ok).toBe(true);
-    if (!plain.ok || !withLine.ok) {
-      return;
-    }
-    expect(withLine.evidence).toEqual(plain.evidence);
-    const assessment = assessEvidence(withLine.evidence, NOW, { id: "x" });
-    expect(assessment.verdict).toBe("READY");
-    expect(assessment).not.toHaveProperty("sensor");
-  });
-
-  it("does not mention a sensor badge or a verification subtask in the panel, the actions or the manifest", () => {
-    for (const file of ["src/frontend/index.tsx", "src/actions.ts", "manifest.yml", "README.md"]) {
-      const text = readFileSync(file, "utf8");
-      expect(text, file).not.toMatch(/Muted Sensor|Prediction Only|human.verification|sensor/i);
-    }
   });
 });
 

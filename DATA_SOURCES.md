@@ -93,3 +93,11 @@ The Géoplateforme row is an API endpoint with no query (`cite: false`). It stay
 | https://www.data.gouv.fr/datasets/base-adresse-nationale | DINUM / IGN |
 
 No open licence is displayed on the port pages or on the préfecture PDF. The BAN dataset page states Licence Ouverte 2.0. None of these pages is read at runtime.
+
+## Example escales (`src/data/example_escales.json`)
+
+Seven example escales beyond the bundle cases: La Rochelle (departure port), Pointe-à-Pitre (Guadeloupe), Fort-de-France (Martinique), Saint-Pierre (Saint-Pierre-et-Miquelon), Le Port (La Réunion), Nouméa (Nouvelle-Calédonie) and Papeete (Polynésie française). These are clearly examples, not sourced records: each stop position is an illustrative port-area coordinate rounded to 3 decimals, no EEZ MRGID and no official port record are supplied, and nothing is copied from the PICO bundle. They therefore assess `NEEDS_REVIEW` (`NO_OFFICIAL_RECORD`) until real record evidence is entered on an issue. The two sensor entries (La Rochelle live, last reading 2026-12-05T18:00:00Z; Saint-Pierre muted, last reading 2026-11-28T06:00:00Z) are examples pinned to the bundle clock.
+
+## Live conditions (Open-Meteo)
+
+At assessment time on a real issue, current wind and temperature at the stop are fetched from the public Open-Meteo forecast API (`https://api.open-meteo.com/v1/forecast`, no key; stop coordinates rounded to 2 decimals). This is runtime context only: it is not stored, not a case input, and never changes the verdict; an absent or malformed feed is reported `UNAVAILABLE`. Open-Meteo is a model forecast, not an official warning source.
