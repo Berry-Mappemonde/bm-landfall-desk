@@ -145,15 +145,21 @@ const App = () => {
     }
   }
 
+  const [reviewNotice, setReviewNotice] = useState<string | null>(null);
+
   async function onReviewAction(name: string, payload?: Record<string, unknown>): Promise<void> {
     setSaving(true);
-    setNotice(null);
+    setReviewNotice(null);
     try {
-      const response = (await invoke(name, payload ?? {})) as PanelState;
-      setPanel(response);
-      setSeed((current) => ({ key: current.key + 1, values: fieldsOf(response) }));
+      const expected = panel?.review.status === "ASSESSED" ? panel.review.review : undefined;
+      const response = (await invoke(name, { ...payload, expected })) as { panel: PanelState; notice?: string };
+      // Only replace the review and its context. Keep the landfall draft and assessment together.
+      setPanel((current) => current && ({
+        ...current, review: response.panel.review, blueIntelligence: response.panel.blueIntelligence,
+      }));
+      setReviewNotice(response.notice ?? null);
     } catch {
-      setNotice("The Blue Intelligence review action could not be completed.");
+      setReviewNotice("Unable to verify this change. Reload the review before trying again.");
     } finally {
       setSaving(false);
     }
@@ -212,13 +218,18 @@ const App = () => {
         </Stack>
       ) : null}
 
+      {reviewNotice ? (
+        <SectionMessage appearance="warning" title="Check the current review">
+          <Text>{reviewNotice}</Text>
+        </SectionMessage>
+      ) : null}
       {panel ? (
         <ReviewCard
           panel={panel}
           saving={saving}
           onSample={() => onReviewAction("saveSampleReview")}
           onPrepareToloka={() => onReviewAction("prepareTolokaBatch")}
-          onGold={(decision) => onReviewAction("recordGoldDecision", { decision })}
+          onGold={(decision, note) => onReviewAction("recordGoldDecision", { decision, note })}
         />
       ) : null}
 
@@ -392,9 +403,14 @@ const ReviewCard = (props: {
   saving: boolean;
   onSample: () => Promise<void>;
   onPrepareToloka: () => Promise<void>;
-  onGold: (decision: "confirmed" | "rejected") => Promise<void>;
+  onGold: (decision: "confirmed" | "rejected", note: string) => Promise<void>;
 }) => {
   const { review, blueIntelligence } = props.panel;
+  const [choice, setChoice] = useState<{
+    review: PanelState["review"];
+    decision: "confirmed" | "rejected";
+    note: string;
+  } | null>(null);
   return (
     <Stack space="space.100">
       <Heading size="small">Blue Intelligence review</Heading>
@@ -443,21 +459,44 @@ const ReviewCard = (props: {
           <Text>Toloka: {review.tolokaStatusLabel}. No campaign is launched and no money is spent by this app.</Text>
           <Text>Gold: {review.review.gold.decision}. Gold is a human decision; Rovo and Toloka never goldify.</Text>
           <Text>{review.recommendedAction}</Text>
-          <Inline space="space.100">
-            <Button isDisabled={props.saving} onClick={() => props.onPrepareToloka()}>
-              Prepare Toloka batch (export, no spend)
-            </Button>
-            {review.review.gold.decision === "pending" ? (
-              <Button isDisabled={props.saving} onClick={() => props.onGold("confirmed")}>
+          {review.review.gold.decision !== "pending" ? (
+            <Stack space="space.100">
+              <Text>Recorded {review.review.gold.decidedAt ?? "(time unavailable)"} by {review.review.gold.decidedByRole ?? "reviewer"}.</Text>
+              {review.review.gold.note ? <Text>{review.review.gold.note}</Text> : null}
+            </Stack>
+          ) : choice && choice.review === review ? (
+            <Stack space="space.100">
+              <SectionMessage appearance="warning" title="Check your decision">
+                <Text>Record {choice.decision} for {review.review.port.name}? This panel cannot reverse a recorded decision.</Text>
+                {review.review.rovo?.missing.map((item) => <Text key={item}>Still missing: {item}</Text>)}
+              </SectionMessage>
+              <Label labelFor="decision-note">Why this decision? (optional, 500 characters)</Label>
+              <Textfield id="decision-note" value={choice.note}
+                onChange={(event) => setChoice({ ...choice, note: event.target.value })} />
+              {choice.note.length > 500 ? <Text>Shorten the note by {choice.note.length - 500} characters.</Text> : null}
+              <Inline space="space.100">
+                <Button appearance="primary" isDisabled={props.saving || choice.note.length > 500}
+                  onClick={() => props.onGold(choice.decision, choice.note)}>
+                  Record {choice.decision}
+                </Button>
+                <Button isDisabled={props.saving} onClick={() => setChoice(null)}>Cancel</Button>
+              </Inline>
+            </Stack>
+          ) : (
+            <Inline space="space.100">
+              {review.review.toloka.status === "not_prepared" ? (
+                <Button isDisabled={props.saving} onClick={() => props.onPrepareToloka()}>
+                  Prepare Toloka batch (export, no spend)
+                </Button>
+              ) : null}
+              <Button isDisabled={props.saving} onClick={() => setChoice({ review, decision: "confirmed", note: "" })}>
                 Confirm Gold
               </Button>
-            ) : null}
-            {review.review.gold.decision === "pending" ? (
-              <Button isDisabled={props.saving} onClick={() => props.onGold("rejected")}>
+              <Button isDisabled={props.saving} onClick={() => setChoice({ review, decision: "rejected", note: "" })}>
                 Reject Gold
               </Button>
-            ) : null}
-          </Inline>
+            </Inline>
+          )}
         </Stack>
       ) : null}
       {blueIntelligence.status === "AVAILABLE" ? (

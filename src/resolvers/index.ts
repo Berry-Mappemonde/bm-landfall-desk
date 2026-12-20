@@ -69,30 +69,39 @@ resolver.define("createSubtask", async (request) => {
   }
 });
 
-async function refreshedPanel(issue: { id: string; ref: string; cloudId?: string }) {
-  return loadPanel(asUserClient(), issue.ref, new Date(), graphLookup(issue), {}, {});
+async function reviewResponse(
+  issue: ReturnType<typeof currentIssue>,
+  result: Awaited<ReturnType<typeof saveSampleReview>>,
+) {
+  const panel = await loadPanel(asUserClient(), issue.ref, new Date(), graphLookup(issue), {}, {});
+  const notice = result.status === "REFUSED" ? result.reason
+    : result.status !== "ASSESSED" || panel.review.status !== "ASSESSED" ||
+      JSON.stringify(result.review) !== JSON.stringify(panel.review.review)
+      ? "Could not verify the change. Check the latest review before retrying."
+      : undefined;
+  return { panel, notice };
 }
 
 resolver.define("saveSampleReview", async (request) => {
   const issue = currentIssue(request.context);
-  await saveSampleReview(asUserClient(), issue.ref);
-  return refreshedPanel(issue);
+  const result = await saveSampleReview(asUserClient(), issue.ref);
+  return reviewResponse(issue, result);
 });
 
 resolver.define("prepareTolokaBatch", async (request) => {
   const issue = currentIssue(request.context);
-  await prepareTolokaBatch(asUserClient(), issue.ref);
-  return refreshedPanel(issue);
+  const result = await prepareTolokaBatch(asUserClient(), issue.ref, request.payload?.expected);
+  return reviewResponse(issue, result);
 });
 
 resolver.define("recordGoldDecision", async (request) => {
   const issue = currentIssue(request.context);
-  const decision = (request.payload as { decision?: unknown } | undefined)?.decision;
+  const { decision, expected, note } = request.payload ?? {};
   if (decision !== "confirmed" && decision !== "rejected") {
     throw new Error("Gold decision must be confirmed or rejected.");
   }
-  await recordGoldDecision(asUserClient(), issue.ref, decision);
-  return refreshedPanel(issue);
+  const result = await recordGoldDecision(asUserClient(), issue.ref, decision, new Date(), expected, note);
+  return reviewResponse(issue, result);
 });
 
 export const handler = resolver.getDefinitions();

@@ -48,3 +48,17 @@ no account or secret. Each connector has a timeout and an UNAVAILABLE
 fallback. Adding an egress host is a Forge major-version/consent event:
 deploy, upgrade installations, refresh the install link if needed, and
 align the Marketplace listing before claiming it.
+
+## Reviewing a decision in Jira
+
+Choose **Confirm Gold** or **Reject Gold** to preview the port, decision and
+missing evidence. Add an optional note (up to 500 characters). **Cancel**
+discards the preview. Only the Record button submits it. Notes are saved on
+the issue and visible to readers of the review property.
+
+The panel keeps unsaved landfall fields intact. Before writing, the resolver
+reads the review again and compares its displayed fields with the open copy.
+A changed review prompts another look. Samples require an absent property,
+batch preparation cannot rewind imported results, and recorded decisions
+cannot be reversed here. The Jira read and write are separate operations,
+so two simultaneous writes can still race.
