@@ -80,6 +80,48 @@ modules:
         improve the verdict. Never suggest creating or editing Jira issues.
       actions:
         - assess-landfall
+  # Static web trigger: Forge maps the handler outputKey to one of the
+  # predeclared responses. Incoming calls are authenticated in the handler
+  # with LANDFALL_WEBHOOK_SECRET. Web triggers have no user identity.
+  webtrigger:
+    - key: landfall-desk-webhook
+      function: landfall-webtrigger-fn
+      urlFormat: v2
+      response:
+        type: static
+        outputs:
+          - key: ok
+            statusCode: 200
+            contentType: application/json
+            body: '{"ok":true}'
+          - key: bad-request
+            statusCode: 400
+            contentType: application/json
+            body: '{"ok":false}'
+          - key: unauthorized
+            statusCode: 401
+            contentType: application/json
+            body: '{"ok":false}'
+          - key: not-found
+            statusCode: 404
+            contentType: application/json
+            body: '{"ok":false}'
+          - key: method-not-allowed
+            statusCode: 405
+            contentType: application/json
+            body: '{"ok":false}'
+          - key: error
+            statusCode: 500
+            contentType: application/json
+            body: '{"ok":false}'
+          - key: unconfigured
+            statusCode: 503
+            contentType: application/json
+            body: '{"ok":false}'
+          - key: timeout
+            statusCode: 504
+            contentType: application/json
+            body: '{"ok":false}'
   function:
     - key: resolver
       handler: resolvers/index.handler
@@ -87,6 +129,8 @@ modules:
       handler: rovo.handler
     - key: seed-demo-issues
       handler: seed.run
+    - key: landfall-webtrigger-fn
+      handler: webtrigger.handler
 
 resources:
   - key: main
