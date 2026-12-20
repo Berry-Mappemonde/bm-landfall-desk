@@ -112,4 +112,4 @@ At assessment time on a real issue, current wind and temperature at the stop are
 | Depth | `https://blueintelligence.online/api/depth` | Approach depth via Blue Intelligence. The connector does not call EMODnet directly. |
 | AMP | `https://blueintelligence.online/api/amp/near` | Nearby marine protected areas via Blue Intelligence. A 404 is `UNAVAILABLE`. At most 20 areas are kept. |
 
-`manifest.yml` declares `https://marine-api.open-meteo.com` and `https://blueintelligence.online` for development validation only. It does not declare `www.marineregions.org` or `rest.emodnet-bathymetry.eu`.
+`manifest.yml` declares exactly these public egress hosts: `https://api.open-meteo.com`, `https://marine-api.open-meteo.com`, `https://api.blueintelligence.online`, and `https://blueintelligence.online`. Development validation only. It does not declare `www.marineregions.org` or `rest.emodnet-bathymetry.eu`.

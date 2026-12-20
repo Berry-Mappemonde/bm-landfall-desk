@@ -264,13 +264,19 @@ describe("marine conditions connector (waves, depth, AMP; context only)", () => 
     expect(after).toEqual(before);
   });
 
-  it("declares the marine hosts in the manifest and omits Marine Regions and EMODnet", () => {
+  it("declares exactly the four authorized egress hosts and omits forbidden sources", () => {
     const manifest = parse(readFileSync("manifest.yml", "utf8")) as {
       permissions: { external?: { fetch?: { backend?: Array<{ address: string }> } } };
     };
     const hosts = (manifest.permissions.external?.fetch?.backend ?? []).map((entry) => entry.address);
-    expect(hosts).toContain(`https://${MARINE_WAVES_HOST}`);
-    expect(hosts).toContain(`https://${BLUE_INTELLIGENCE_PUBLIC_HOST}`);
-    expect(hosts.join("\n")).not.toMatch(/www\.marineregions\.org|rest\.emodnet-bathymetry\.eu/);
+    expect(hosts).toEqual([
+      "https://api.open-meteo.com",
+      `https://${MARINE_WAVES_HOST}`,
+      "https://api.blueintelligence.online",
+      `https://${BLUE_INTELLIGENCE_PUBLIC_HOST}`,
+    ]);
+    expect(hosts.join("\n")).not.toMatch(
+      /www\.marineregions\.org|rest\.emodnet-bathymetry\.eu|noonsite|noforeignland|navily|activecaptain|cruiserswiki|doyle|imray|navoplan/i,
+    );
   });
 });
