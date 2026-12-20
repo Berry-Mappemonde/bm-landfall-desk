@@ -89,9 +89,11 @@ modules:
       handler: seed.run
     - key: landfall-webtrigger-fn
       handler: webtrigger.handler
-  # Static web trigger: Forge maps the handler outputKey to one of the
-  # predeclared responses. Incoming calls are authenticated in the handler
-  # with LANDFALL_WEBHOOK_SECRET. Web triggers have no user identity.
+  # Dynamic web trigger: Forge returns the handler statusCode, headers and
+  # body, including the Landfall Desk verdict JSON. Incoming calls are
+  # authenticated in the handler with LANDFALL_WEBHOOK_SECRET. Web triggers
+  # have no user identity. Switching this module from static to dynamic is a
+  # major Forge app version update and is for development only.
   # Declared after `function` so this module does not overlap other
   # insertions immediately before that list.
   webtrigger:
@@ -99,40 +101,7 @@ modules:
       function: landfall-webtrigger-fn
       urlFormat: v2
       response:
-        type: static
-        outputs:
-          - key: ok
-            statusCode: 200
-            contentType: application/json
-            body: '{"ok":true}'
-          - key: bad-request
-            statusCode: 400
-            contentType: application/json
-            body: '{"ok":false}'
-          - key: unauthorized
-            statusCode: 401
-            contentType: application/json
-            body: '{"ok":false}'
-          - key: not-found
-            statusCode: 404
-            contentType: application/json
-            body: '{"ok":false}'
-          - key: method-not-allowed
-            statusCode: 405
-            contentType: application/json
-            body: '{"ok":false}'
-          - key: error
-            statusCode: 500
-            contentType: application/json
-            body: '{"ok":false}'
-          - key: unconfigured
-            statusCode: 503
-            contentType: application/json
-            body: '{"ok":false}'
-          - key: timeout
-            statusCode: 504
-            contentType: application/json
-            body: '{"ok":false}'
+        type: dynamic
 
 resources:
   - key: main

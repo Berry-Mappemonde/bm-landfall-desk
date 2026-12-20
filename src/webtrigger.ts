@@ -14,6 +14,9 @@ import { asAppClient, assertIssueRef, type JiraClient } from "./jira";
  * The assessment reuses assessIssue. An optional sync writes the issue
  * property bm.blueintelligence.review and never records a Gold approval.
  * The whole invocation stays within the Forge web-trigger budget of 55 s.
+ *
+ * The manifest declares this trigger as response.type dynamic, so Forge
+ * returns this handler's statusCode, headers and JSON body to the caller.
  */
 
 export const WEBHOOK_SECRET_ENV = "LANDFALL_WEBHOOK_SECRET";
@@ -35,7 +38,6 @@ export interface WebTriggerEvent {
 }
 
 export interface WebTriggerResult {
-  outputKey: string;
   statusCode: number;
   headers: Record<string, string[]>;
   body: string;
@@ -73,12 +75,12 @@ export async function handleWebTrigger(
     return await withBudget(run(event, deps), budgetMs);
   } catch (error) {
     if (error instanceof BudgetExceededError) {
-      return jsonResult("timeout", 504, {
+      return jsonResult(504, {
         ok: false,
         error: "The Landfall Desk web trigger exceeded its 55 second budget.",
       });
     }
-    return jsonResult("error", 500, {
+    return jsonResult(500, {
       ok: false,
       error: "The Landfall Desk web trigger failed.",
     });
@@ -88,7 +90,7 @@ export async function handleWebTrigger(
 async function run(event: WebTriggerEvent, deps: WebTriggerDeps): Promise<WebTriggerResult> {
   const configured = readConfiguredSecret(deps);
   if (!configured) {
-    return jsonResult("unconfigured", 503, {
+    return jsonResult(503, {
       ok: false,
       error: "LANDFALL_WEBHOOK_SECRET is not configured.",
     });
@@ -96,7 +98,7 @@ async function run(event: WebTriggerEvent, deps: WebTriggerDeps): Promise<WebTri
 
   const provided = readProvidedSecret(event.headers);
   if (!provided || !secretsEqual(provided, configured)) {
-    return jsonResult("unauthorized", 401, {
+    return jsonResult(401, {
       ok: false,
       error: "Missing or invalid webhook secret.",
     });
@@ -104,7 +106,7 @@ async function run(event: WebTriggerEvent, deps: WebTriggerDeps): Promise<WebTri
 
   const method = typeof event.method === "string" ? event.method.trim().toUpperCase() : "";
   if (method !== "POST") {
-    return jsonResult("method-not-allowed", 405, {
+    return jsonResult(405, {
       ok: false,
       error: "POST a JSON body with issueKey.",
     });
@@ -112,12 +114,12 @@ async function run(event: WebTriggerEvent, deps: WebTriggerDeps): Promise<WebTri
 
   const payload = parseJsonBody(event.body);
   if (!payload.ok) {
-    return jsonResult("bad-request", 400, { ok: false, error: payload.error });
+    return jsonResult(400, { ok: false, error: payload.error });
   }
 
   const issueKey = readIssueKey(payload.value);
   if (!issueKey) {
-    return jsonResult("bad-request", 400, {
+    return jsonResult(400, {
       ok: false,
       error: "issueKey is required.",
     });
@@ -127,7 +129,7 @@ async function run(event: WebTriggerEvent, deps: WebTriggerDeps): Promise<WebTri
   try {
     ref = assertIssueRef(issueKey);
   } catch (error) {
-    return jsonResult("bad-request", 400, {
+    return jsonResult(400, {
       ok: false,
       error: error instanceof Error ? error.message : "Invalid issue key.",
     });
@@ -140,7 +142,7 @@ async function run(event: WebTriggerEvent, deps: WebTriggerDeps): Promise<WebTri
 
   if (assessment.status === "ERROR") {
     const missing = /does not exist|cannot see it/i.test(assessment.error);
-    return jsonResult(missing ? "not-found" : "error", missing ? 404 : 500, {
+    return jsonResult(missing ? 404 : 500, {
       ok: false,
       ...snapshot,
     });
@@ -160,7 +162,7 @@ async function run(event: WebTriggerEvent, deps: WebTriggerDeps): Promise<WebTri
     if (assessment.status !== "INCOMPLETE") {
       const written = await syncReviewProperty(client, ref, snapshot);
       if (!written.ok) {
-        return jsonResult("error", 500, {
+        return jsonResult(500, {
           ok: false,
           ...snapshot,
           error: written.error,
@@ -171,7 +173,7 @@ async function run(event: WebTriggerEvent, deps: WebTriggerDeps): Promise<WebTri
     }
   }
 
-  return jsonResult("ok", 200, {
+  return jsonResult(200, {
     ok: true,
     ...snapshot,
     assessment: assessment.status === "ASSESSED" ? assessment.assessment : null,
@@ -355,9 +357,8 @@ export function mergeReviewProperty(
   };
 }
 
-function jsonResult(outputKey: string, statusCode: number, payload: unknown): WebTriggerResult {
+function jsonResult(statusCode: number, payload: unknown): WebTriggerResult {
   return {
-    outputKey,
     statusCode,
     headers: JSON_HEADERS,
     body: JSON.stringify(payload),

@@ -129,7 +129,12 @@ describe("Forge web trigger handler", () => {
     delete process.env[WEBHOOK_SECRET_ENV];
     const response = await handler(event({ secretHeader: FIXTURE_TOKEN }));
     expect(response.statusCode).toBe(503);
-    expect(parseBody(response).ok).toBe(false);
+    expect(response.headers["Content-Type"]).toEqual(["application/json"]);
+    expect(parseBody(response)).toMatchObject({
+      ok: false,
+      error: "LANDFALL_WEBHOOK_SECRET is not configured.",
+    });
+    expect(response.body).not.toContain(FIXTURE_TOKEN);
     expect(appClient.calls).toHaveLength(0);
     expect(asUserCalls).toEqual([]);
   });
@@ -137,19 +142,26 @@ describe("Forge web trigger handler", () => {
   it("returns 401 when the secret header is missing", async () => {
     const response = await handler(event({}));
     expect(response.statusCode).toBe(401);
-    expect(parseBody(response).ok).toBe(false);
+    expect(parseBody(response)).toMatchObject({
+      ok: false,
+      error: "Missing or invalid webhook secret.",
+    });
     expect(appClient.calls).toHaveLength(0);
   });
 
   it("returns 401 when the secret is wrong", async () => {
     const response = await handler(event({ secretHeader: "wrong-fixture-token" }));
     expect(response.statusCode).toBe(401);
+    expect(parseBody(response).ok).toBe(false);
+    expect(response.body).not.toContain("wrong-fixture-token");
     expect(appClient.calls).toHaveLength(0);
   });
 
   it("returns 200 and the Landfall Desk verdict JSON when x-landfall-secret is valid", async () => {
     const response = await handler(event({ secretHeader: FIXTURE_TOKEN }));
     expect(response.statusCode).toBe(200);
+    expect(response.headers["Content-Type"]).toEqual(["application/json"]);
+    expect(response.body).not.toBe('{"ok":true}');
     const payload = parseBody(response);
     expect(payload.ok).toBe(true);
     expect(payload.status).toBe("ASSESSED");
@@ -198,7 +210,45 @@ describe("Forge web trigger handler", () => {
   it("returns 405 when the HTTP method is omitted", async () => {
     const response = await handler(event({ secretHeader: FIXTURE_TOKEN, method: null }));
     expect(response.statusCode).toBe(405);
+    expect(parseBody(response)).toMatchObject({
+      ok: false,
+      error: "POST a JSON body with issueKey.",
+    });
     expect(appClient.calls).toHaveLength(0);
+  });
+
+  it("returns 400 with a JSON error when the body is not valid JSON", async () => {
+    const response = await handler(event({ secretHeader: FIXTURE_TOKEN, rawBody: "{not-json" }));
+    expect(response.statusCode).toBe(400);
+    expect(parseBody(response)).toMatchObject({ ok: false, error: "JSON body is invalid." });
+    expect(appClient.calls).toHaveLength(0);
+  });
+
+  it("returns 404 with a JSON error when the issue cannot be read", async () => {
+    appClient = fakeJira([]);
+    const response = await handler(
+      event({ secretHeader: FIXTURE_TOKEN, body: { issueKey: "LAND-9" } }),
+    );
+    expect(response.statusCode).toBe(404);
+    const payload = parseBody(response);
+    expect(payload.ok).toBe(false);
+    expect(String(payload.error)).toContain("does not exist or you cannot see it");
+    expect(asUserCalls).toEqual([]);
+  });
+
+  it("returns 500 with a JSON error when Jira fails upstream", async () => {
+    appClient = fakeJira([
+      (call) =>
+        call.method === "GET" && call.path.startsWith("/rest/api/3/issue/LAND-1?")
+          ? { status: 502, body: { errorMessages: ["upstream"] } }
+          : undefined,
+    ]);
+    const response = await handler(event({ secretHeader: FIXTURE_TOKEN }));
+    expect(response.statusCode).toBe(500);
+    const payload = parseBody(response);
+    expect(payload.ok).toBe(false);
+    expect(String(payload.error)).toContain("Jira answered 502");
+    expect(asUserCalls).toEqual([]);
   });
 
   it("ignores issueKey in the query string and requires it in the JSON body", async () => {
@@ -283,7 +333,7 @@ describe("Forge web trigger handler", () => {
 });
 
 describe("manifest webtrigger module", () => {
-  it("declares a static webtrigger pointing at webtrigger.handler and leaves the panel module unchanged", () => {
+  it("declares a dynamic webtrigger pointing at webtrigger.handler and leaves the panel module unchanged", () => {
     const manifest = parse(readFileSync("manifest.yml", "utf8")) as {
       modules: {
         webtrigger: Array<{
@@ -297,11 +347,10 @@ describe("manifest webtrigger module", () => {
     };
     expect(manifest.modules.webtrigger).toHaveLength(1);
     const trigger = manifest.modules.webtrigger[0];
-    expect(trigger.response?.type).toBe("static");
+    expect(trigger.response?.type).toBe("dynamic");
+    expect(trigger.response?.outputs).toBeUndefined();
     const fn = manifest.modules.function.find((entry) => entry.key === trigger.function);
     expect(fn?.handler).toBe("webtrigger.handler");
-    const outputCodes = (trigger.response?.outputs ?? []).map((output) => output.statusCode).sort();
-    expect(outputCodes).toEqual(expect.arrayContaining([200, 401, 503]));
     expect(manifest.modules["jira:issuePanel"][0]).toMatchObject({
       key: "landfall-desk-panel",
       resource: "main",
