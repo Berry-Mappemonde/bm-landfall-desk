@@ -2,7 +2,7 @@
 
 Atlassian Forge app for Codegeist 2026, by Association Berry-Mappemonde. It reads the **current Jira issue** and tells you whether the port call (landfall) described on it is ready for human validation: `READY`, `NEEDS_REVIEW`, or `BLOCKED`, with every reason, the missing or stale evidence, and a recommended action.
 
-Category: **Specialized Industries** (maritime and logistics port-call formalities). This submission targets three bonus prize tracks: **Best Agents** (`rovo:agent` + `action`), **Atlassian MCP** (`rovo:mcp`), and **Teamwork Graph**. The agent and the MCP tool run the same assessment as the issue panel, on the same issue fields.
+Category: **Specialized Industries** (maritime and logistics port-call formalities). The selected bonus prize track is **Best Agents** (`rovo:agent` + `action`). Atlassian MCP (`rovo:mcp`, Preview) and Teamwork Graph comments are implemented as additional surfaces and optional context; their bonus prizes are not selected. The agent and the MCP tool run the same assessment as the issue panel, on the same issue fields.
 
 ## What it does on a real issue
 
@@ -79,7 +79,7 @@ On a real issue the clock is the **current UTC day**, set by the server (`new Da
 
 ### Install from the install link
 
-This repository records a Forge production deployment of version 2.0.0, and describes distribution as anyone can install. That record is `docs/J1_CHECKLIST.md` and the title of merged pull request #3, `docs: Codegeist submission — app id, prod v2.0.0, install link, Best Agents` (merge `ad9e01b`). `manifest.yml` stores the app id and has no version field. `package.json` `"version"` is `0.1.0`. There is no changelog in the repository, and this file states no deploy date. The install link below is the one already recorded here ([Distribute your apps](https://developer.atlassian.com/platform/forge/distribute-your-apps/)).
+An earlier Forge production deployment (version 2.0.0, recorded 6 December 2026 in `docs/J1_CHECKLIST.md` and merged pull request #3) is historical. It is not the current production version and must not be quoted as such. The Forge sharing/install link installs the latest version deployed to production for this app id; verify the installed version in the Forge developer console before claiming any version number. `manifest.yml` stores the app id and has no version field. `package.json` `"version"` is `0.1.0`. There is no changelog in the repository, and this file states no deploy date. The install link below is the one already recorded here ([Distribute your apps](https://developer.atlassian.com/platform/forge/distribute-your-apps/)).
 
 1. Open the install link: `https://developer.atlassian.com/console/install/1b08a3a4-e569-4157-a084-4c6bdd3b472e?signature=AYABeD%2Fn%2BwtdWIP%2FBHipdJjS3LYAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucB%2BvCtKKbPdDeLKYFw0kLl0AAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDA42PZjEf3ZWgchEEwIBEIA7DyKn4uXrdoNbNiJh9VQvxwQi5djeVUtm62yjnSJcpdOCDXpS6nqd6%2Bd97NrRnqFQxpq%2Bpd9iPCcCOpsAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgEnVzHhIwuaqAKH%2BJlCSNa%2FAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMX7WxHK8TnDu6sZb%2FAgEQgDueNlU6LqoxU5TPdENplXT%2BPEJc2N3dJr8Aj7%2B7ejWMLqdvDJ%2B6RFS0Z2e8TBrrG2JRgFQg5z39YfSwNgAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAY3VtPM53wowb5bNJVsGIJQAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAz28pD4%2FIic1lD7960CARCAO0ToVey76hx1oauFeCsA%2F%2BpqEiEzYvxBk%2FQLw2Ue5CDtOECAh%2BvjKTQPRQy7%2BzJnb7Qbm%2F7lIIQNhv97AgAAAAAMAAAQAAAAAAAAAAAAAAAAADYpKzkCM1ORZ%2FGI8y6Gj1b%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADJO5Qtbp2%2FLWoKsZEbf7LFdok4RY%2FjUUPJ69ZZRFzbuUmbAy6e3tobinO1gZPl23akXgO%2Fjk1rL%2FMGuZ7KI07LLbMc%3D&product=jira`
 2. Choose your Atlassian site and select **Jira**. You must be an admin of that site.
@@ -123,7 +123,7 @@ forge invoke --environment production --functionKey seed-demo-issues --payload '
 | `read:graph:issue:jira` | Start object of `jiraWorkItemComments`: the work-item ARI built in `jiraWorkItemAri` (`src/graph.ts`). [Teamwork Graph scopes](https://developer.atlassian.com/platform/teamwork-graph/scopes/). |
 | `read:graph:issue-comment:jira` | Fields selected on `JiraWorkItemComment` in `ISSUE_COMMENTS_QUERY`: `id`, `content`, `createdAt`, `updatedAt`, `webUrl`, `deleted`. The query does not select `author` or `lastEditor`, and `read:graph:user:atlassian` is not in `manifest.yml`. |
 
-The landfall verdict itself still needs only `read:jira-work`. The two `read:graph:*` scopes are only for the optional Teamwork Graph comments. The four public read-only external egress entries (`permissions.external.fetch.backend`: `https://api.open-meteo.com`, `https://marine-api.open-meteo.com`, `https://api.blueintelligence.online` and `https://blueintelligence.online`) are for live conditions, marine waves, the Blue Intelligence partner API, and Blue Intelligence depth / nearby MPAs; those public, keyless feeds need no OAuth scope. There is no Toloka egress and no API key. This repository has no `@forge/llm` dependency, no licence key in `manifest.yml`, and no Marketplace listing.
+The landfall verdict itself still needs only `read:jira-work`. The two `read:graph:*` scopes are only for the optional Teamwork Graph comments. The four public read-only external egress entries (`permissions.external.fetch.backend`: `https://api.open-meteo.com`, `https://marine-api.open-meteo.com`, `https://api.blueintelligence.online` and `https://blueintelligence.online`) are for live conditions, marine waves, the Blue Intelligence partner API, and Blue Intelligence depth / nearby MPAs; those public, keyless feeds need no OAuth scope. There is no Toloka egress and no API key. This repository has no `@forge/llm` dependency, no licence key in `manifest.yml`, and no public Marketplace listing (a private draft listing exists and is not published; the Marketplace bonus is not selected).
 
 
 ### Live conditions connector (does not change the verdict)
@@ -163,9 +163,9 @@ This repository does not record a Teamwork Graph preview date. The call site is 
 
 ## Codegeist 2026 Submission Tracks
 
-This submission targets three tracks, as documented in the repository:
+The selected bonus prize is Best Agents. The MCP and Teamwork Graph surfaces below are implemented and documented, but their bonus prizes are not selected:
 
-### 1. Best Agents (primary bonus prize)
+### 1. Best Agents (selected bonus prize)
 
 - **Module**: `rovo:agent` key `landfall-desk-agent` (`modules.rovo:agent` in manifest.yml)
 - **Action**: `action` key `assess-landfall`, function `assess-landfall-fn` (`modules.action` in manifest.yml)
@@ -173,15 +173,15 @@ This submission targets three tracks, as documented in the repository:
 - **Conversation starters** (`conversationStarters` of `landfall-desk-agent` in manifest.yml): "Is the landfall on this issue ready for validation?", "Why is this landfall blocked?", "Assess the landfall on issue LAND-12".
 - **Follow-up prompt** (`followUpPrompt` of `landfall-desk-agent` in manifest.yml): suggests at most two short follow-ups drawn only from the verdict just given (explanation of a reason code, or what to add to improve the verdict). Never suggests creating or editing Jira issues.
 
-### 2. Atlassian MCP (Model Context Protocol)
+### 2. Atlassian MCP (Model Context Protocol, Preview — bonus not selected)
 
 - **Module**: `rovo:mcp` key `landfall-desk-mcp` (`modules.rovo:mcp` in manifest.yml)
-- **Tool**: `assess-landfall` exposed as an MCP tool for custom agents in Rovo Studio (Preview)
+- **Tools**: `assess-landfall` and `assess-port` exposed as MCP tools for custom agents in Rovo Studio (Preview)
 - **Inputs**: optional `issueKey` (string) and optional `caseId` (string: `ajaccio`, `marigot`, or an example escale id)
 - **Behaviour**: Same read-only assessment as the agent. Falls back to `context.jira.issueKey` when `issueKey` is omitted (`runAssessment` in src/rovo.ts). A `caseId` call evaluates the built-in example at the bundle clock without calling Jira or Teamwork Graph.
 - **Manifest note**: Marked with the Preview comment above `rovo:mcp` in manifest.yml. Atlassian documents external clients separately ([Rovo MCP](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-mcp/)).
 
-### 3. Teamwork Graph
+### 3. Teamwork Graph (optional context — bonus not selected)
 
 - **Scopes**: `read:graph:issue:jira` and `read:graph:issue-comment:jira` (`permissions.scopes` in manifest.yml)
 - **Curated query**: `jiraWorkItemComments(id: $id, first: 25)` (src/graph.ts, `ISSUE_COMMENTS_QUERY`)
@@ -269,7 +269,7 @@ Forge resolves function handlers relative to `src/`.
 | `src/resolvers/index.ts` | Panel resolver: `loadPanel`, `saveEvidence`, `createSubtask`, `saveSampleReview`, `saveRovoReading`, `prepareTolokaBatch`, `recordGoldDecision`. The issue comes from the request context |
 | `src/seed.ts` | Optional, idempotent creation of the two example issues, as the app |
 | `src/actions.ts` | Idempotent subtask creation, as the current user. KVS key `bm.landfall.subtask.<issueId>.<verdict>` with the verdict lowercased and `_` turned into `-` (`needs-review`, `blocked`). When the verdict is not `READY` and the sensor is muted, also `bm.landfall.subtask.<issueId>.human-verification` |
-| `src/rovo.ts` | Read-only `assess-landfall` for the agent and the MCP tool. Ignores any clock supplied by the model |
+| `src/rovo.ts` | Read-only `assess-landfall` and `assess-port` for the agent actions and the MCP tools. Ignores any clock supplied by the model |
 | `src/frontend/index.tsx` | UI Kit panel: verdict, verdict source, background-page links, reasons, live and marine conditions, optional graph comments, evidence form, example buttons |
 | `tests/` | PICO vectors; evidence parsing; arbitrary-input assessment; live and marine connectors against a fake fetch; panel, Rovo action, subtask and seed against a fake Jira; manifest |
 | `docs/J1_CHECKLIST.md` | Manual Atlassian steps for the association |
@@ -278,7 +278,7 @@ The app id is `1b08a3a4-e569-4157-a084-4c6bdd3b472e` (`ari:cloud:ecosystem::app/
 
 ## What this repository does not contain
 
-`docs/J1_CHECKLIST.md` and the title of merged pull request #3 record a Forge production deployment of version 2.0.0. This repository has no changelog, no deploy date, and no version field in `manifest.yml`. The panel, the seed function, the Rovo action and the Teamwork Graph call are tested against fake clients that follow the documented shapes, and the UI Kit panel is type-checked, not rendered. This repository contains no developer account, no site, and no `forge login`. On a site, confirm that the curated query is accepted, and that a declined or missing graph still leaves the verdict path unchanged. A recorded `forge install` on `bm-landfall-desk.atlassian.net` on 6 December 2026 at 14:55 (America/Toronto) already accepted the two graph scopes without an organization administrator (see the install caveat above). The manual checklist is [docs/J1_CHECKLIST.md](docs/J1_CHECKLIST.md).
+`docs/J1_CHECKLIST.md` and the title of merged pull request #3 record an earlier Forge production deployment of version 2.0.0 (6 December 2026); that record is historical, not the current production version. This repository has no changelog and no version field in `manifest.yml`; the install link installs the latest version deployed to production for this app id. The panel, the seed function, the Rovo action and the Teamwork Graph call are tested against fake clients that follow the documented shapes, and the UI Kit panel is type-checked, not rendered. This repository contains no developer account, no site, and no `forge login`. On a site, confirm that the curated query is accepted, and that a declined or missing graph still leaves the verdict path unchanged. A recorded `forge install` on `bm-landfall-desk.atlassian.net` on 6 December 2026 at 14:55 (America/Toronto) already accepted the two graph scopes without an organization administrator (see the install caveat above). The manual checklist is [docs/J1_CHECKLIST.md](docs/J1_CHECKLIST.md).
 
 ## Licence
 
