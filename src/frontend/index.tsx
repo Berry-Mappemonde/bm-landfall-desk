@@ -752,37 +752,126 @@ const GraphContextCard = (props: { graph: PanelState["graph"] }) => {
       </SectionMessage>
     );
   }
-  if (graph.comments.length === 0) {
+  const comments = graph.comments.filter((comment) => comment.deleted !== true);
+  const empty =
+    comments.length === 0 &&
+    graph.stopovers.length === 0 &&
+    graph.pages.length === 0 &&
+    graph.teams.length === 0 &&
+    graph.goals.length === 0;
+  if (empty) {
     return (
       <SectionMessage appearance="information" title="Teamwork Graph">
         <Text>
-          No comments were returned for this work item (none in the last 30 days, or a graph scope
-          was not granted). The landfall verdict does not depend on this.
+          No comments, sibling stopovers, linked Confluence pages, team or goal were returned for this
+          work item (none linked, or a graph scope was not granted). The landfall verdict does not
+          depend on this.
         </Text>
       </SectionMessage>
     );
   }
   return (
     <Stack space="space.100">
-      <Heading size="small">Related comments (Teamwork Graph, last 30 days)</Heading>
+      <Heading size="small">Teamwork Graph context</Heading>
       <Text>
         Optional context from the Teamwork Graph API, as you. It does not change the landfall verdict.
-        {graph.truncated ? " More comments exist than the 25 shown." : ""}
       </Text>
-      {graph.comments
-        .filter((comment) => comment.deleted !== true)
-        .map((comment) =>
-          comment.webUrl ? (
-            <Link key={comment.id} href={comment.webUrl}>
-              {comment.content || comment.createdAt || comment.id}
-            </Link>
-          ) : (
-            <Text key={comment.id}>
-              {comment.createdAt ? `${comment.createdAt}: ` : ""}
-              {comment.content}
-            </Text>
-          ),
+      {graph.notes.map((note) => (
+        <Text key={note}>{note}</Text>
+      ))}
+      <Stack space="space.100">
+        <Heading size="small">Related comments (last 30 days)</Heading>
+        {comments.length === 0 ? (
+          <Text>No comments were returned for this work item.</Text>
+        ) : (
+          comments.map((comment) => {
+            const author = comment.authorName ? `${comment.authorName}: ` : "";
+            const label = `${author}${comment.content || comment.createdAt || comment.id}`;
+            return comment.webUrl ? (
+              <Link key={comment.id} href={comment.webUrl}>
+                {label}
+              </Link>
+            ) : (
+              <Text key={comment.id}>
+                {comment.createdAt ? `${comment.createdAt}: ` : ""}
+                {label}
+              </Text>
+            );
+          })
         )}
+        {graph.truncated ? <Text>More comments exist than the 25 shown.</Text> : null}
+      </Stack>
+      <Stack space="space.100">
+        <Heading size="small">Other assessed landfalls in this Jira project</Heading>
+        {graph.stopovers.length === 0 ? (
+          <Text>No other work item in this project had a landfall verdict within the assessment limit.</Text>
+        ) : (
+          graph.stopovers.map((item) => {
+            const verdict = item.verdict ? ` — ${item.verdict}` : "";
+            const label = `${item.key || item.id}${item.summary ? `: ${item.summary}` : ""}${verdict}`;
+            return item.webUrl ? (
+              <Link key={item.id} href={item.webUrl}>
+                {label}
+              </Link>
+            ) : (
+              <Text key={item.id}>{label}</Text>
+            );
+          })
+        )}
+        {graph.stopoversTruncated ? (
+          <Text>Not every project work item was assessed. The graph page or the fleet limit was reached.</Text>
+        ) : null}
+      </Stack>
+      <Stack space="space.100">
+        <Heading size="small">Linked Confluence pages</Heading>
+        {graph.pages.length === 0 ? (
+          <Text>No linked Confluence page was found. Documentary evidence from Confluence is absent.</Text>
+        ) : (
+          graph.pages.map((page) => {
+            const creator = page.creatorName ? ` (created by ${page.creatorName})` : "";
+            const label = `${page.title || page.webUrl || page.id}${creator}`;
+            return page.webUrl ? (
+              <Link key={page.id} href={page.webUrl}>
+                {label}
+              </Link>
+            ) : (
+              <Text key={page.id}>{label}</Text>
+            );
+          })
+        )}
+      </Stack>
+      <Stack space="space.100">
+        <Heading size="small">Responsible team</Heading>
+        {graph.teams.length === 0 ? (
+          <Text>No team is linked to this Jira project.</Text>
+        ) : (
+          graph.teams.map((team) =>
+            team.profileUrl ? (
+              <Link key={team.id} href={team.profileUrl}>
+                {team.displayName || team.id}
+              </Link>
+            ) : (
+              <Text key={team.id}>{team.displayName || team.id}</Text>
+            ),
+          )
+        )}
+      </Stack>
+      <Stack space="space.100">
+        <Heading size="small">Linked goals</Heading>
+        {graph.goals.length === 0 ? (
+          <Text>No goal is linked to this work item.</Text>
+        ) : (
+          graph.goals.map((goal) =>
+            goal.url ? (
+              <Link key={goal.id} href={goal.url}>
+                {goal.name || goal.key || goal.id}
+              </Link>
+            ) : (
+              <Text key={goal.id}>{goal.name || goal.key || goal.id}</Text>
+            ),
+          )
+        )}
+      </Stack>
     </Stack>
   );
 };

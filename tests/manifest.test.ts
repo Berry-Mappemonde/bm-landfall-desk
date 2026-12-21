@@ -83,10 +83,15 @@ describe("manifest.yml", () => {
     ]);
   });
 
-  it("requests only Jira work, app storage, and the two Teamwork Graph read scopes the curated query needs", () => {
+  it("requests Jira work, app storage, and the documented Teamwork Graph read scopes the curated queries need", () => {
     expect([...manifest.permissions.scopes].sort()).toEqual([
+      "read:graph:goal:atlassian",
       "read:graph:issue-comment:jira",
       "read:graph:issue:jira",
+      "read:graph:page:confluence",
+      "read:graph:project:jira",
+      "read:graph:team:atlassian",
+      "read:graph:user:atlassian",
       "read:jira-work",
       "storage:app",
       "write:jira-work",

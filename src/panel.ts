@@ -11,7 +11,7 @@ import {
   type BlueIntelligenceDeps,
 } from "./blue-intelligence";
 import { loadIssueReview, type IssueReview } from "./review-assessment";
-import { loadGraphContext, type GraphContext, type GraphLookup } from "./graph";
+import { attachFleetVerdicts, loadGraphContext, type GraphContext, type GraphLookup } from "./graph";
 import type { JiraClient } from "./jira";
 import {
   loadLiveConditions,
@@ -84,7 +84,7 @@ export async function loadPanel(
 ): Promise<PanelState> {
   const result = await assessIssue(client, issueRef, now);
   const [graph, review] = await Promise.all([
-    loadGraphContext(graphLookup),
+    loadIssueGraph(client, result, now, graphLookup),
     loadIssueReview(client, issueRef),
   ]);
   const [liveConditions, blueIntelligence, marineConditions] = await Promise.all([
@@ -160,7 +160,7 @@ export async function savePanel(
   const saved = await saveEvidence(client, issueRef, values, now);
   if (saved.ok) {
     const [graph, review] = await Promise.all([
-      loadGraphContext(graphLookup),
+      loadIssueGraph(client, saved.result, now, graphLookup),
       loadIssueReview(client, issueRef),
     ]);
     const [liveConditions, blueIntelligence, marineConditions] = await Promise.all([
@@ -221,6 +221,32 @@ async function marineFor(
   const lat = Number((result.fields.stop_lat ?? "").replace(",", "."));
   const lon = Number((result.fields.stop_lon ?? "").replace(",", "."));
   return loadMarineConditions({ lat, lon }, marineDeps);
+}
+
+async function loadIssueGraph(
+  client: JiraClient,
+  result: IssueAssessment,
+  now: Date,
+  graphLookup?: GraphLookup,
+): Promise<GraphContext> {
+  const lookup =
+    graphLookup && result.status !== "ERROR"
+      ? {
+          ...graphLookup,
+          projectId: result.issue.projectId ?? graphLookup.projectId,
+          issueKey: result.issue.key,
+          jira: graphLookup.jira ?? client,
+        }
+      : graphLookup;
+  const graph = await loadGraphContext(lookup);
+  const currentKey = result.status !== "ERROR" ? result.issue.key : undefined;
+  return attachFleetVerdicts(graph, currentKey, async (issueKey) => {
+    const assessed = await assessIssue(client, issueKey, now);
+    return {
+      status: assessed.status,
+      verdict: assessed.status === "ASSESSED" ? assessed.assessment.verdict : undefined,
+    };
+  });
 }
 
 async function blueFor(
