@@ -115,14 +115,25 @@ const App = () => {
     const { issue, fields } = panel.result;
     setRefreshing(true);
     try {
-      const response = await invoke<PanelState["liveConditions"]>("refreshConditions", {
+      const response = (await invoke("refreshConditions", {
         issueId: issue.id,
         lat: fields.stop_lat,
         lon: fields.stop_lon,
-      });
-      if (!("status" in response)) throw new Error("Missing conditions");
+      })) as {
+        liveConditions?: PanelState["liveConditions"];
+        marineConditions?: PanelState["marineConditions"];
+      };
+      const liveConditions = response.liveConditions;
+      const marineConditions = response.marineConditions;
+      if (!liveConditions || !("status" in liveConditions) || !marineConditions) {
+        throw new Error("Missing conditions");
+      }
       // Never overwrite a newer assessment or remount the draft evidence form.
-      setPanel((current) => current === panel ? { ...panel, liveConditions: response } : current);
+      setPanel((current) => current === panel ? {
+        ...panel,
+        liveConditions,
+        marineConditions,
+      } : current);
     } catch {
       setPanel((current) => current === panel ? {
         ...panel,
@@ -130,6 +141,26 @@ const App = () => {
           status: "UNAVAILABLE",
           source: panel.liveConditions.source,
           reason: "Could not refresh conditions for the saved stop. Try again.",
+        },
+        marineConditions: {
+          waves: {
+            status: "UNAVAILABLE",
+            source: panel.marineConditions.waves.source,
+            attribution: panel.marineConditions.waves.attribution,
+            reason: "Could not refresh marine conditions for the saved stop. Try again.",
+          },
+          depth: {
+            status: "UNAVAILABLE",
+            source: panel.marineConditions.depth.source,
+            attribution: panel.marineConditions.depth.attribution,
+            reason: "Could not refresh marine conditions for the saved stop. Try again.",
+          },
+          amp: {
+            status: "UNAVAILABLE",
+            source: panel.marineConditions.amp.source,
+            attribution: panel.marineConditions.amp.attribution,
+            reason: "Could not refresh marine conditions for the saved stop. Try again.",
+          },
         },
       } : current);
     } finally {
@@ -235,10 +266,16 @@ const App = () => {
 
       {panel && result?.status === "ASSESSED" ? (
         <Stack space="space.100">
-          <LiveConditionsCard live={panel.liveConditions} />
+          <Inline space="space.200" alignBlock="start">
+            <LiveConditionsCard live={panel.liveConditions} />
+            <MarineConditionsCard marine={panel.marineConditions} />
+          </Inline>
           <Inline space="space.100">
             <Button isDisabled={saving || refreshing} onClick={onRefresh}>
               {refreshing ? "Checking saved stop…" : panel.liveConditions.status === "AVAILABLE"
+                && panel.marineConditions.waves.status === "AVAILABLE"
+                && panel.marineConditions.depth.status === "AVAILABLE"
+                && panel.marineConditions.amp.status === "AVAILABLE"
                 ? "Refresh conditions" : "Retry conditions"}
             </Button>
           </Inline>
@@ -627,6 +664,78 @@ const LiveConditionsCard = (props: { live: PanelState["liveConditions"] }) => {
         km/h, {live.temperatureC} °C (stop rounded to {live.latitude}, {live.longitude}).
         This forecast does not affect the landfall verdict.
       </Text>
+    </Stack>
+  );
+};
+
+const MarineConditionsCard = (props: { marine: PanelState["marineConditions"] }) => {
+  const { marine } = props;
+  const waves = marine.waves;
+  const depth = marine.depth;
+  const amp = marine.amp;
+  const unavailable = [waves, depth, amp].filter((feed) => feed.status === "UNAVAILABLE");
+  if (unavailable.length === 3) {
+    return (
+      <SectionMessage appearance="information" title="Marine conditions">
+        <Text>
+          {waves.status === "UNAVAILABLE"
+            ? waves.reason
+            : "Marine conditions are unavailable. The landfall verdict does not depend on marine conditions."}
+        </Text>
+      </SectionMessage>
+    );
+  }
+  return (
+    <Stack space="space.100">
+      <Heading size="small">Marine conditions</Heading>
+      {waves.status === "AVAILABLE" ? (
+        <Stack space="space.050">
+          <Text>
+            Forecast for {waves.observedAt}. It was {waves.ageMinutesAtCheck} min old when checked
+            at {waves.checkedAt}.
+          </Text>
+          <Text>
+            Open-Meteo Marine waves {waves.waveHeightM} m from {waves.waveDirectionDeg}°, period{" "}
+            {waves.wavePeriodS} s (stop rounded to {waves.latitude}, {waves.longitude}).
+          </Text>
+          <Text>{waves.attribution}</Text>
+        </Stack>
+      ) : (
+        <Text>{waves.reason}</Text>
+      )}
+      {depth.status === "AVAILABLE" ? (
+        <Stack space="space.050">
+          <Text>
+            EMODnet depth {depth.onLand || depth.depthM === null ? "on land" : `${depth.depthM} m`}
+            {depth.cached ? " (cached)" : ""}.
+          </Text>
+          <Text>{depth.attribution}</Text>
+        </Stack>
+      ) : (
+        <Text>{depth.reason}</Text>
+      )}
+      {amp.status === "AVAILABLE" ? (
+        amp.areas.length ? (
+          <Stack space="space.050">
+            <Text>Nearby ProtectedSeas MPAs:</Text>
+            {amp.areas.map((area) => (
+              <Text key={area.id}>
+                {area.name}
+                {area.distanceKm !== undefined ? ` · ${area.distanceKm} km` : ""}
+              </Text>
+            ))}
+            <Text>{amp.attribution}</Text>
+          </Stack>
+        ) : (
+          <Stack space="space.050">
+            <Text>No nearby ProtectedSeas MPAs were returned for this stop.</Text>
+            <Text>{amp.attribution}</Text>
+          </Stack>
+        )
+      ) : (
+        <Text>{amp.reason}</Text>
+      )}
+      <Text>This marine context does not affect the landfall verdict.</Text>
     </Stack>
   );
 };

@@ -25,6 +25,11 @@ export const MARINE_WAVES_SOURCE = "Open-Meteo Marine";
 export const MARINE_DEPTH_SOURCE = "Blue Intelligence depth";
 export const MARINE_AMP_SOURCE = "Blue Intelligence AMP";
 export const MARINE_CONDITIONS_TIMEOUT_MS = 2500;
+/**
+ * `/api/landfall/assess` waits on V3 marine, then depth, then AMP. A 2.5 s
+ * budget can expire while Open-Meteo is still answering upstream.
+ */
+export const AMP_CONDITIONS_TIMEOUT_MS = 4000;
 /** Nearby AMP kept after parse. Extra rows from the feed are dropped. */
 export const MARINE_AMP_MAX = 20;
 
@@ -37,8 +42,8 @@ export const MARINE_DEPTH_ATTRIBUTION =
   "(EMODnet bathymetry cache). Context only.";
 
 export const MARINE_AMP_ATTRIBUTION =
-  "Blue Intelligence nearby marine protected areas via " +
-  "https://blueintelligence.online/api/amp/near. Context only.";
+  "Blue Intelligence nearby ProtectedSeas marine protected areas via " +
+  "https://blueintelligence.online/api/landfall/assess. Context only.";
 
 const VERDICT_NOTE = "The landfall verdict does not depend on marine conditions.";
 
@@ -173,7 +178,16 @@ export function marineAmpNearUrl(latitude: number, longitude: number): string {
     lat: latitude.toFixed(2),
     lon: longitude.toFixed(2),
   });
-  return `https://${BLUE_INTELLIGENCE_PUBLIC_HOST}/api/amp/near?${params.toString()}`;
+  return `https://${BLUE_INTELLIGENCE_PUBLIC_HOST}/api/landfall/assess?${params.toString()}`;
+}
+
+/** Combined UNAVAILABLE snapshot when the panel did not request marine context. */
+export function marineConditionsUnavailable(reason: string): MarineConditions {
+  return {
+    waves: WAVES_UNAVAILABLE(reason),
+    depth: DEPTH_UNAVAILABLE(reason),
+    amp: AMP_UNAVAILABLE(reason),
+  };
 }
 
 function usableStop(lat: number, lon: number): { latitude: number; longitude: number } | undefined {
@@ -349,12 +363,35 @@ function ampFromUnknown(value: unknown): NearbyAmp | undefined {
   };
 }
 
+function ampStatusFailed(value: unknown): boolean {
+  if (typeof value !== "string" || value.trim() === "") return false;
+  const status = value.trim().toUpperCase();
+  return status !== "OK" && status !== "AVAILABLE";
+}
+
+function ampNearItems(value: unknown): unknown[] | undefined {
+  const ampNear = asRecord(value);
+  if (!ampNear) return undefined;
+  if (ampNear.ok === false || ampStatusFailed(ampNear.status)) return undefined;
+  return Array.isArray(ampNear.items) ? ampNear.items : undefined;
+}
+
 function ampRows(body: unknown): unknown[] | undefined {
   if (Array.isArray(body)) return body;
   const block = asRecord(body);
   if (!block) return undefined;
-  for (const key of ["items", "areas", "features", "amps"]) {
-    if (Array.isArray(block[key])) return block[key] as unknown[];
+  const nested = asRecord(block.data);
+  // A failed assess payload must not look like "no nearby MPAs".
+  if (block.ok === false || nested?.ok === false) return undefined;
+  if (ampStatusFailed(block.status) || ampStatusFailed(nested?.status)) return undefined;
+  // Public assess payload: data.amp_near?.items (or the same keys at the top level).
+  if (block.amp_near !== undefined || nested?.amp_near !== undefined) {
+    return ampNearItems(block.amp_near) ?? ampNearItems(nested?.amp_near);
+  }
+  for (const source of nested ? [block, nested] : [block]) {
+    for (const key of ["items", "areas", "features", "amps"]) {
+      if (Array.isArray(source[key])) return source[key] as unknown[];
+    }
   }
   return undefined;
 }
@@ -396,13 +433,14 @@ async function loadFeed<T>(
   parse: (body: unknown, latitude: number, longitude: number) => T,
   unavailable: (reason: string) => T,
   labels: { unused: string; http: string; timeout: string; failed: string; notFound?: string },
+  defaultTimeoutMs: number = MARINE_CONDITIONS_TIMEOUT_MS,
 ): Promise<T> {
   const rounded = usableStop(stop.lat, stop.lon);
   if (!rounded) {
     return unavailable(labels.unused);
   }
   const fetchFn = deps.fetchFn ?? defaultFetch();
-  const timeoutMs = deps.timeoutMs ?? MARINE_CONDITIONS_TIMEOUT_MS;
+  const timeoutMs = deps.timeoutMs ?? defaultTimeoutMs;
   return readWithTimeout(
     timeoutMs,
     async (signal) => {
@@ -493,6 +531,7 @@ export async function loadMarineAmp(
       failed: `Nearby AMP are unavailable: the ${MARINE_AMP_SOURCE} request failed.`,
       notFound: `Nearby AMP are unavailable: ${MARINE_AMP_SOURCE} answered 404.`,
     },
+    AMP_CONDITIONS_TIMEOUT_MS,
   );
 }
 
