@@ -16,7 +16,8 @@ One Forge app, two verdicts:
   (`api.blueintelligence.online`) for nearby ports of entry and the EEZ at
   the position. Only coordinates rounded to two decimals leave the app.
   Open-Meteo remains live-weather context. Teamwork Graph remains optional
-  related-comments context. Neither context feed changes a verdict.
+  context (comments, sibling stopovers, linked pages, team, goals). Neither
+  context feed changes a verdict.
 - `assess-port` is the read-only Rovo/MCP action for the review loop.
   `caseId=sample-doubtful-port` returns clearly labelled sample data.
 

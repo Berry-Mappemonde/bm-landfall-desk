@@ -87,6 +87,9 @@ modules:
         from a public weather feed: report them separately and never let them change the verdict. Name each page's class from the web address
         only, in words, not as a number: public authority (a gov, mil or gouv host; this is not the port
         authority), national hydrographic service, or other source.
+        Teamwork Graph context, when present, is optional: comment authors, other stopovers in the same
+        Jira project with their fleet verdicts, linked Confluence pages, the responsible team, and linked
+        goals. Report that context separately and never let it change the landfall verdict.
         If the action reports incomplete evidence, list exactly
         what is missing and where to add it (the Landfall Desk issue panel form, or description lines);
         do not guess a verdict.
@@ -150,12 +153,17 @@ permissions:
     - write:jira-work
     # Required by @forge/kvs. https://developer.atlassian.com/platform/forge/storage-reference/kvs/
     - storage:app
-    # Teamwork Graph, Preview, read-only. Used only for the optional curated query
-    # `jiraWorkItemComments` on the current work item. The landfall verdict does not use the graph.
+    # Teamwork Graph, Preview, read-only. Optional context only: the landfall verdict does not use the graph.
+    # Adding these scopes is a Forge major version upgrade and requires admin re-consent on redeploy.
     # https://developer.atlassian.com/platform/teamwork-graph/scopes/
     # https://developer.atlassian.com/platform/teamwork-graph/curated-queries/
     - read:graph:issue:jira
     - read:graph:issue-comment:jira
+    - read:graph:user:atlassian
+    - read:graph:project:jira
+    - read:graph:page:confluence
+    - read:graph:team:atlassian
+    - read:graph:goal:atlassian
   # Two public, keyless external connectors, exact hosts only:
   # Open-Meteo live wind/temperature (src/live-conditions.ts) and the Blue
   # Intelligence partner API nearby ports / EEZ (src/blue-intelligence.ts).

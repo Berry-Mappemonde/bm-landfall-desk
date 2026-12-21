@@ -1,9 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
   ISSUE_COMMENTS_QUERY,
+  ISSUE_COMMENTS_WITHOUT_AUTHOR_QUERY,
+  PAGE_CREATOR_QUERY,
+  SPACE_WORK_ITEMS_QUERY,
+  TEAMS_BY_SPACE_QUERY,
+  WORK_ITEM_GOALS_QUERY,
+  attachFleetVerdicts,
+  confluencePageAri,
+  jiraSpaceAri,
   jiraWorkItemAri,
   loadGraphContext,
   parseGraphBody,
+  type GraphContext,
   type TeamworkGraphClient,
 } from "../src/graph";
 import { assessmentDate } from "../src/domain/evaluator";
@@ -13,6 +22,7 @@ import { doc, fakeJira, issueResponse } from "./fake-jira";
 
 const NOW = assessmentDate("2026-12-06");
 const CLOUD = "a436116f-02ce-4520-8fbb-7301462a1674";
+const PROJECT = "10000";
 
 function graphClient(handler: TeamworkGraphClient["request"]): TeamworkGraphClient {
   return { request: handler };
@@ -29,6 +39,8 @@ const COMMENT_BODY = {
             createdAt: "2026-12-01T10:00:00.000Z",
             webUrl: "https://example.atlassian.net/browse/LAND-1?focusedCommentId=1",
             deleted: false,
+            author: { name: "Ada Lovelace" },
+            lastEditor: { name: "Ada Lovelace" },
           },
         },
       ],
@@ -36,6 +48,29 @@ const COMMENT_BODY = {
     },
   },
 };
+
+const EMPTY_AVAILABLE: Extract<GraphContext, { status: "AVAILABLE" }> = {
+  status: "AVAILABLE",
+  comments: [],
+  truncated: false,
+  stopovers: [],
+  stopoversTruncated: false,
+  pages: [],
+  teams: [],
+  goals: [],
+  notes: [],
+};
+
+function connection(field: string, nodes: unknown[], hasNextPage = false) {
+  return {
+    data: {
+      [field]: {
+        edges: nodes.map((node) => ({ node })),
+        pageInfo: { hasNextPage },
+      },
+    },
+  };
+}
 
 describe("jira work item ARI", () => {
   it("follows the official format ari:cloud:jira:{siteId}:issue/{issueId}", () => {
@@ -46,6 +81,18 @@ describe("jira work item ARI", () => {
     expect(jiraWorkItemAri("not-a-uuid", "10001")).toBeUndefined();
     expect(jiraWorkItemAri(CLOUD, "LAND-1")).toBeUndefined();
     expect(jiraWorkItemAri(CLOUD, "")).toBeUndefined();
+  });
+});
+
+describe("space and Confluence ARIs", () => {
+  it("builds the documented Jira project and Confluence page ARIs", () => {
+    expect(jiraSpaceAri(CLOUD, PROJECT)).toBe(`ari:cloud:jira:${CLOUD}:project/${PROJECT}`);
+    expect(confluencePageAri(CLOUD, "4242")).toBe(`ari:cloud:confluence:${CLOUD}:page/4242`);
+  });
+
+  it("rejects a missing or non-numeric project or page id", () => {
+    expect(jiraSpaceAri(CLOUD, "LAND")).toBeUndefined();
+    expect(confluencePageAri("not-a-uuid", "4242")).toBeUndefined();
   });
 });
 
@@ -62,13 +109,17 @@ describe("parseGraphBody", () => {
     expect(result.status).toBe("AVAILABLE");
     if (result.status === "AVAILABLE") {
       expect(result.comments).toHaveLength(1);
-      expect(result.comments[0]).toMatchObject({ content: "The official record is 12.9 km away." });
+      expect(result.comments[0]).toMatchObject({
+        content: "The official record is 12.9 km away.",
+        authorName: "Ada Lovelace",
+        lastEditorName: "Ada Lovelace",
+      });
       expect(result.truncated).toBe(true);
     }
   });
 
   it("treats a successful empty payload as available with no comments (missing scope fails closed)", () => {
-    expect(parseGraphBody({ data: {} })).toEqual({ status: "AVAILABLE", comments: [], truncated: false });
+    expect(parseGraphBody({ data: {} })).toEqual(EMPTY_AVAILABLE);
   });
 
   it("turns GraphQL errors into UNAVAILABLE without throwing", () => {
@@ -82,19 +133,161 @@ describe("parseGraphBody", () => {
 });
 
 describe("loadGraphContext", () => {
-  it("sends the curated query with the work-item ARI and does not ask for author fields", async () => {
+  it("sends the curated comments query with author names and the work-item ARI", async () => {
     const calls: Array<{ query: string; variables?: Record<string, unknown> }> = [];
     const graph = graphClient(async (query, variables) => {
       calls.push({ query, variables });
-      return { status: 200, ok: true, body: COMMENT_BODY };
+      if (query === ISSUE_COMMENTS_QUERY) {
+        return { status: 200, ok: true, body: COMMENT_BODY };
+      }
+      return { status: 200, ok: true, body: { data: {} } };
     });
     const result = await loadGraphContext({ graph, cloudId: CLOUD, issueId: "10001" });
     expect(result.status).toBe("AVAILABLE");
-    expect(calls).toHaveLength(1);
+    if (result.status === "AVAILABLE") {
+      expect(result.comments[0].authorName).toBe("Ada Lovelace");
+      expect(result.notes.some((note) => note.includes("project id"))).toBe(true);
+    }
     expect(calls[0].variables).toEqual({ id: `ari:cloud:jira:${CLOUD}:issue/10001` });
     expect(calls[0].query).toBe(ISSUE_COMMENTS_QUERY);
     expect(ISSUE_COMMENTS_QUERY).toContain("jiraWorkItemComments");
-    expect(ISSUE_COMMENTS_QUERY).not.toMatch(/\bauthor\b|\blastEditor\b/);
+    expect(ISSUE_COMMENTS_QUERY).toMatch(/\bauthor\b/);
+    expect(ISSUE_COMMENTS_QUERY).toMatch(/\blastEditor\b/);
+    expect(calls.some((call) => call.query === WORK_ITEM_GOALS_QUERY)).toBe(true);
+    expect(calls.some((call) => call.query === SPACE_WORK_ITEMS_QUERY)).toBe(false);
+  });
+
+  it("retries comments without author fields when the user-scope selection returns none", async () => {
+    const calls: string[] = [];
+    const graph = graphClient(async (query) => {
+      calls.push(query);
+      if (query === ISSUE_COMMENTS_QUERY) {
+        return { status: 200, ok: true, body: { data: {} } };
+      }
+      if (query === ISSUE_COMMENTS_WITHOUT_AUTHOR_QUERY) {
+        return {
+          status: 200,
+          ok: true,
+          body: {
+            data: {
+              jiraWorkItemComments: {
+                edges: [
+                  {
+                    node: {
+                      id: "ari:cloud:jira:site:comment/1",
+                      content: "The official record is 12.9 km away.",
+                      deleted: false,
+                    },
+                  },
+                ],
+                pageInfo: { hasNextPage: false },
+              },
+            },
+          },
+        };
+      }
+      return { status: 200, ok: true, body: { data: {} } };
+    });
+    const result = await loadGraphContext({ graph, cloudId: CLOUD, issueId: "10001" });
+    expect(result.status === "AVAILABLE" && result.comments[0].content).toContain("12.9 km");
+    expect(calls).toContain(ISSUE_COMMENTS_WITHOUT_AUTHOR_QUERY);
+  });
+
+  it("loads sibling stopovers, teams, goals and a linked Confluence page when those queries succeed", async () => {
+    const graph = graphClient(async (query) => {
+      if (query === ISSUE_COMMENTS_QUERY) {
+        return {
+          status: 200,
+          ok: true,
+          body: {
+            data: {
+              jiraWorkItemComments: {
+                edges: [
+                  {
+                    node: {
+                      id: "c1",
+                      content: "See https://example.atlassian.net/wiki/spaces/SEA/pages/4242/Pilot-book",
+                      deleted: false,
+                    },
+                  },
+                ],
+                pageInfo: { hasNextPage: false },
+              },
+            },
+          },
+        };
+      }
+      if (query === SPACE_WORK_ITEMS_QUERY) {
+        return {
+          status: 200,
+          ok: true,
+          body: connection("jiraSpaceWorkItems", [
+            { id: `ari:cloud:jira:${CLOUD}:issue/10001`, key: "LAND-1", issueId: "10001", summary: "Current" },
+            { id: `ari:cloud:jira:${CLOUD}:issue/10002`, key: "LAND-2", issueId: "10002", summary: "Marigot arrival" },
+          ]),
+        };
+      }
+      if (query === TEAMS_BY_SPACE_QUERY) {
+        return {
+          status: 200,
+          ok: true,
+          body: connection("atlassianTeamsBySpace", [
+            { id: "ari:cloud:identity::team/1", displayName: "Bridge watch", profileUrl: "https://example.atlassian.net/people/team/1" },
+          ]),
+        };
+      }
+      if (query === WORK_ITEM_GOALS_QUERY) {
+        return {
+          status: 200,
+          ok: true,
+          body: connection("jiraWorkItemGoals", [
+            { id: "ari:cloud:townsquare:site:goal/1", key: "GOAL-1", name: "Safe landfalls", url: "https://example.atlassian.net/goal/1" },
+          ]),
+        };
+      }
+      if (query === PAGE_CREATOR_QUERY) {
+        return { status: 200, ok: true, body: connection("confluencePageCreator", [{ name: "Grace Hopper" }]) };
+      }
+      return { status: 200, ok: true, body: { data: {} } };
+    });
+    const result = await loadGraphContext({
+      graph,
+      cloudId: CLOUD,
+      issueId: "10001",
+      projectId: PROJECT,
+      issueKey: "LAND-1",
+    });
+    expect(result.status).toBe("AVAILABLE");
+    if (result.status === "AVAILABLE") {
+      expect(result.stopovers.map((item) => item.key)).toEqual(["LAND-2"]);
+      expect(result.teams[0].displayName).toBe("Bridge watch");
+      expect(result.goals[0].name).toBe("Safe landfalls");
+      expect(result.pages[0]).toMatchObject({ pageId: "4242", creatorName: "Grace Hopper" });
+    }
+  });
+
+  it("keeps comments available when sibling, team, goal or page queries fail", async () => {
+    const graph = graphClient(async (query) => {
+      if (query === ISSUE_COMMENTS_QUERY) {
+        return { status: 200, ok: true, body: COMMENT_BODY };
+      }
+      return { status: 503, ok: false, body: null };
+    });
+    const result = await loadGraphContext({
+      graph,
+      cloudId: CLOUD,
+      issueId: "10001",
+      projectId: PROJECT,
+      issueKey: "LAND-1",
+    });
+    expect(result.status).toBe("AVAILABLE");
+    if (result.status === "AVAILABLE") {
+      expect(result.comments).toHaveLength(1);
+      expect(result.stopovers).toEqual([]);
+      expect(result.teams).toEqual([]);
+      expect(result.goals).toEqual([]);
+      expect(result.notes.length).toBeGreaterThan(0);
+    }
   });
 
   it("is UNAVAILABLE on HTTP errors, thrown clients, or a missing lookup, and never throws", async () => {
@@ -116,6 +309,26 @@ describe("loadGraphContext", () => {
       expect(thrown.reason).toContain("network down");
     }
     expect((await loadGraphContext()).status).toBe("UNAVAILABLE");
+  });
+});
+
+describe("attachFleetVerdicts", () => {
+  it("adds sibling verdicts and never rewrites the current issue", async () => {
+    const graph: GraphContext = {
+      ...EMPTY_AVAILABLE,
+      stopovers: [
+        { id: "a", key: "LAND-1", summary: "Current" },
+        { id: "b", key: "LAND-2", summary: "Sibling" },
+      ],
+    };
+    const assessed: string[] = [];
+    const result = await attachFleetVerdicts(graph, "LAND-1", async (key) => {
+      assessed.push(key);
+      return { status: "ASSESSED", verdict: "BLOCKED" };
+    });
+    expect(assessed).toEqual(["LAND-2"]);
+    expect(result.status === "AVAILABLE" && result.stopovers[1].verdict).toBe("BLOCKED");
+    expect(result.status === "AVAILABLE" && result.stopovers[0].verdict).toBeUndefined();
   });
 });
 
@@ -146,12 +359,71 @@ describe("the panel and the Rovo action stay on the PR #2 path when the graph fa
     const ok = await loadPanel(fakeJira([
       issueResponse("LAND-1", { summary: "Ajaccio arrival", description: doc(...AJACCIO_LINES) }, {}, "10001"),
     ]), "LAND-1", NOW, {
-      graph: graphClient(async () => ({ status: 200, ok: true, body: COMMENT_BODY })),
+      graph: graphClient(async (query) => {
+        if (query === ISSUE_COMMENTS_QUERY || query === ISSUE_COMMENTS_WITHOUT_AUTHOR_QUERY) {
+          return { status: 200, ok: true, body: COMMENT_BODY };
+        }
+        return { status: 200, ok: true, body: { data: {} } };
+      }),
       cloudId: CLOUD,
       issueId: "10001",
     });
     expect(ok.result.status === "ASSESSED" && ok.result.assessment.verdict).toBe("READY");
     expect(ok.graph.status === "AVAILABLE" && ok.graph.comments[0].content).toContain("12.9 km");
+  });
+
+  it("does not change the current verdict when a sibling stopover is BLOCKED", async () => {
+    const jira = fakeJira([
+      issueResponse(
+        "LAND-1",
+        { summary: "Ajaccio arrival", project: { id: PROJECT, key: "LAND" }, description: doc(...AJACCIO_LINES) },
+        {},
+        "10001",
+      ),
+      issueResponse(
+        "LAND-2",
+        {
+          summary: "Marigot arrival",
+          project: { id: PROJECT, key: "LAND" },
+          description: doc(
+            "Stop latitude: 18.0829",
+            "Stop longitude: -63.0922",
+            "Stop zone MRGID: 8495",
+            "Record latitude: 18.1990",
+            "Record longitude: -63.0922",
+            "Record zone MRGID: 8412",
+            "Record extracted at: 2026-08-26T11:14:21Z",
+            "Record validated: yes",
+          ),
+        },
+        {},
+        "10002",
+      ),
+    ]);
+    const panel = await loadPanel(jira, "LAND-1", NOW, {
+      graph: graphClient(async (query) => {
+        if (query === ISSUE_COMMENTS_QUERY) {
+          return { status: 200, ok: true, body: COMMENT_BODY };
+        }
+        if (query === SPACE_WORK_ITEMS_QUERY) {
+          return {
+            status: 200,
+            ok: true,
+            body: connection("jiraSpaceWorkItems", [
+              { id: `ari:cloud:jira:${CLOUD}:issue/10002`, key: "LAND-2", issueId: "10002", summary: "Marigot arrival" },
+            ]),
+          };
+        }
+        return { status: 200, ok: true, body: { data: {} } };
+      }),
+      cloudId: CLOUD,
+      issueId: "10001",
+    });
+    expect(panel.result.status === "ASSESSED" && panel.result.assessment.verdict).toBe("READY");
+    expect(panel.graph.status === "AVAILABLE" && panel.graph.stopovers[0]).toMatchObject({
+      key: "LAND-2",
+      verdict: "BLOCKED",
+    });
   });
 
   it("does not call Teamwork Graph for a built-in example, and does not change an issue verdict when the graph fails", async () => {

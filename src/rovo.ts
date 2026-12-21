@@ -1,6 +1,6 @@
 import { EMBEDDED_ASSESSMENT_CLOCK, evaluateExample, exampleIds } from "./domain/cases";
 import { formatIsoDay } from "./domain/evaluator";
-import { loadGraphContext, asUserGraph, type GraphContext, type TeamworkGraphClient } from "./graph";
+import { attachFleetVerdicts, loadGraphContext, asUserGraph, type GraphContext, type TeamworkGraphClient } from "./graph";
 import { assessIssue } from "./issue-assessment";
 import { asUserClient, type JiraClient } from "./jira";
 import {
@@ -61,12 +61,21 @@ export async function runAssessment(input: RovoInput = {}, deps: RovoDeps = {}):
   }
 
   const now = (deps.now ?? (() => new Date()))();
-  const result = await assessIssue((deps.client ?? asUserClient)(), issueKey, now);
+  const client = (deps.client ?? asUserClient)();
+  const result = await assessIssue(client, issueKey, now);
   const assessmentClock = formatIsoDay(now);
   const issueId =
     (result.status !== "ERROR" ? result.issue.id : undefined) ||
     readText(input.context?.jira?.issueId);
-  const graph = await maybeGraph(deps, readText(input.context?.cloudId), issueId);
+  const graph = await maybeGraph(
+    deps,
+    client,
+    now,
+    readText(input.context?.cloudId),
+    issueId,
+    result.status !== "ERROR" ? result.issue.projectId : undefined,
+    result.status !== "ERROR" ? result.issue.key : issueKey,
+  );
   switch (result.status) {
     case "ASSESSED":
       return {
@@ -98,17 +107,31 @@ export async function runAssessment(input: RovoInput = {}, deps: RovoDeps = {}):
 
 async function maybeGraph(
   deps: RovoDeps,
+  client: JiraClient,
+  now: Date,
   cloudId: string | undefined,
   issueId: string | undefined,
+  projectId: string | undefined,
+  issueKey: string | undefined,
 ): Promise<GraphContext> {
   if (!cloudId || !issueId) {
     return { status: "UNAVAILABLE", reason: "Teamwork Graph was not called (no cloud id or issue id)." };
   }
   try {
-    return await loadGraphContext({
+    const graph = await loadGraphContext({
       graph: (deps.graph ?? asUserGraph)(),
       cloudId,
       issueId,
+      projectId,
+      issueKey,
+      jira: client,
+    });
+    return attachFleetVerdicts(graph, issueKey, async (key) => {
+      const assessed = await assessIssue(client, key, now);
+      return {
+        status: assessed.status,
+        verdict: assessed.status === "ASSESSED" ? assessed.assessment.verdict : undefined,
+      };
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Teamwork Graph request failed.";
