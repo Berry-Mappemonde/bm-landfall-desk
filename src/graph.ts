@@ -15,7 +15,10 @@ import type { JiraClient } from "./jira";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CONFLUENCE_PAGE = /\/wiki\/(?:spaces\/[^/\s]+\/)?pages\/(\d+)/i;
-const FLEET_ASSESS_CAP = 8;
+/** How many other project work items may be assessed as landfalls on one panel or Rovo call. */
+export const FLEET_ASSESS_CAP = 4;
+/** Stop starting further landfall assessments once this budget is spent. */
+export const FLEET_ASSESS_BUDGET_MS = 2500;
 const PAGE_HYDRATE_CAP = 10;
 
 /** Jira work item ARI, as documented for curated queries and direct object queries. */
@@ -182,6 +185,9 @@ export const ISSUE_COMMENTS_WITHOUT_AUTHOR_QUERY = `query landfallDesk_issueComm
 /**
  * Curated query `jiraSpaceWorkItems`: other work items in the same Jira space (project).
  * Scopes: `read:graph:project:jira` (start) and `read:graph:issue:jira` (return).
+ * Selected fields are the published JiraWorkItem object fields (updated 17 Dec 2026):
+ * https://developer.atlassian.com/platform/teamwork-graph/api-reference/object-types/JiraWorkItem/
+ * `title` is not in that field list; `summary` is.
  */
 export const SPACE_WORK_ITEMS_QUERY = `query landfallDesk_spaceWorkItems($spaceAri: ID!) {
   jiraSpaceWorkItems(spaceAri: $spaceAri, first: 25) {
@@ -205,6 +211,8 @@ export const SPACE_WORK_ITEMS_QUERY = `query landfallDesk_spaceWorkItems($spaceA
 /**
  * Curated query `atlassianTeamsBySpace`: teams linked to the Jira space.
  * Scopes: `read:graph:project:jira` (start) and `read:graph:team:atlassian` (return).
+ * `displayName` and `profileUrl` are published AtlassianTeam fields (updated 17 Dec 2026):
+ * https://developer.atlassian.com/platform/teamwork-graph/api-reference/object-types/AtlassianTeam/
  */
 export const TEAMS_BY_SPACE_QUERY = `query landfallDesk_teamsBySpace($spaceAri: ID!) {
   atlassianTeamsBySpace(spaceAri: $spaceAri, first: 25) {
@@ -226,6 +234,8 @@ export const TEAMS_BY_SPACE_QUERY = `query landfallDesk_teamsBySpace($spaceAri: 
 /**
  * Curated query `jiraWorkItemGoals`: goals linked to the current work item.
  * Scopes: `read:graph:issue:jira` (start) and `read:graph:goal:atlassian` (return).
+ * `key`, `name`, and `url` are published AtlassianGoal fields (updated 17 Dec 2026):
+ * https://developer.atlassian.com/platform/teamwork-graph/api-reference/object-types/AtlassianGoal/
  */
 export const WORK_ITEM_GOALS_QUERY = `query landfallDesk_workItemGoals($id: ID!) {
   jiraWorkItemGoals(id: $id, first: 25) {
@@ -466,7 +476,7 @@ function addPagesFromText(found: Map<string, GraphPage>, ...parts: Array<string 
     for (const match of matches) {
       const pageId = match[1];
       if (!pageId || found.has(pageId)) continue;
-      const webUrl = extractUrl(part, match.index ?? 0);
+      const webUrl = extractUrl(part, match.index ?? 0, match[0].length);
       found.set(pageId, {
         id: pageId,
         pageId,
@@ -477,10 +487,16 @@ function addPagesFromText(found: Map<string, GraphPage>, ...parts: Array<string 
   }
 }
 
-function extractUrl(text: string, index: number): string | undefined {
-  const slice = text.slice(Math.max(0, index - 80), index + 120);
-  const match = /https?:\/\/[^\s"'<>]+/i.exec(slice);
-  return match?.[0];
+/** The URL that contains the matched page path. A nearby URL is not used. */
+function extractUrl(text: string, index: number, matchLength: number): string | undefined {
+  for (const match of text.matchAll(/https?:\/\/[^\s"'<>]+/gi)) {
+    const start = match.index ?? 0;
+    const raw = match[0];
+    if (start <= index && start + raw.length >= index + matchLength) {
+      return raw.replace(/[),.;]+$/g, "");
+    }
+  }
+  return undefined;
 }
 
 interface ConnectionSlice {
@@ -616,38 +632,64 @@ function readGoal(node: unknown): GraphGoal | undefined {
 }
 
 /**
- * Adds sibling landfall verdicts as fleet context. Failures leave the stopover listed without a verdict.
- * The current issue verdict is never rewritten from this list.
+ * Keeps only other work items that assess as landfalls. The Jira space query returns every work
+ * item; items without a landfall verdict are omitted. Assessment stops after `FLEET_ASSESS_CAP`
+ * issues or `FLEET_ASSESS_BUDGET_MS`, whichever comes first. The current issue verdict is never
+ * rewritten from this list.
  */
 export async function attachFleetVerdicts(
   graph: GraphContext,
   currentKey: string | undefined,
   assess: (issueKey: string) => Promise<{ status: string; verdict?: string }>,
+  clock: () => number = Date.now,
 ): Promise<GraphContext> {
   if (graph.status !== "AVAILABLE" || graph.stopovers.length === 0) {
     return graph;
   }
   const current = currentKey?.toUpperCase();
+  const started = clock();
   const stopovers: GraphStopover[] = [];
+  const notes = [...graph.notes];
   let assessed = 0;
+  let omitted = 0;
+  let deferred = 0;
   for (const item of graph.stopovers) {
     const key = item.key?.trim();
-    if (!key || key.toUpperCase() === current || assessed >= FLEET_ASSESS_CAP) {
-      stopovers.push(item);
+    if (!key || key.toUpperCase() === current) {
+      continue;
+    }
+    if (assessed >= FLEET_ASSESS_CAP || clock() - started >= FLEET_ASSESS_BUDGET_MS) {
+      deferred += 1;
       continue;
     }
     assessed += 1;
     try {
       const result = await assess(key);
-      stopovers.push({
-        ...item,
-        verdict: result.status === "ASSESSED" && result.verdict ? result.verdict : result.status,
-      });
+      if (result.status === "ASSESSED" && result.verdict) {
+        stopovers.push({ ...item, verdict: result.verdict });
+      } else {
+        omitted += 1;
+      }
     } catch {
-      stopovers.push(item);
+      omitted += 1;
     }
   }
-  return { ...graph, stopovers };
+  if (omitted > 0) {
+    notes.push(
+      `${omitted} other project work items had no landfall verdict and are not listed as stopovers.`,
+    );
+  }
+  if (deferred > 0) {
+    notes.push(
+      `${deferred} other project work items were not assessed (limit: ${FLEET_ASSESS_CAP} issues or ${FLEET_ASSESS_BUDGET_MS} ms).`,
+    );
+  }
+  return {
+    ...graph,
+    stopovers,
+    stopoversTruncated: graph.stopoversTruncated || deferred > 0,
+    notes,
+  };
 }
 
 /** Runs as the person using the app. Forge apps cannot call Teamwork Graph as the app. */

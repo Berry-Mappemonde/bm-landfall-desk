@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  FLEET_ASSESS_BUDGET_MS,
+  FLEET_ASSESS_CAP,
   ISSUE_COMMENTS_QUERY,
   ISSUE_COMMENTS_WITHOUT_AUTHOR_QUERY,
   PAGE_CREATOR_QUERY,
@@ -157,6 +159,20 @@ describe("loadGraphContext", () => {
     expect(calls.some((call) => call.query === SPACE_WORK_ITEMS_QUERY)).toBe(false);
   });
 
+  it("selects only published object fields for work items, teams, and goals", () => {
+    // Object type pages updated 17 Dec 2026. `title` is not a JiraWorkItem field; `summary` is.
+    expect(SPACE_WORK_ITEMS_QUERY).toContain("key");
+    expect(SPACE_WORK_ITEMS_QUERY).toContain("issueId");
+    expect(SPACE_WORK_ITEMS_QUERY).toContain("summary");
+    expect(SPACE_WORK_ITEMS_QUERY).toContain("webUrl");
+    expect(SPACE_WORK_ITEMS_QUERY).not.toMatch(/\btitle\b/);
+    expect(TEAMS_BY_SPACE_QUERY).toContain("displayName");
+    expect(TEAMS_BY_SPACE_QUERY).toContain("profileUrl");
+    expect(WORK_ITEM_GOALS_QUERY).toContain("key");
+    expect(WORK_ITEM_GOALS_QUERY).toContain("name");
+    expect(WORK_ITEM_GOALS_QUERY).toContain("url");
+  });
+
   it("retries comments without author fields when the user-scope selection returns none", async () => {
     const calls: string[] = [];
     const graph = graphClient(async (query) => {
@@ -206,7 +222,8 @@ describe("loadGraphContext", () => {
                   {
                     node: {
                       id: "c1",
-                      content: "See https://example.atlassian.net/wiki/spaces/SEA/pages/4242/Pilot-book",
+                      content:
+                        "Unrelated https://evil.example/not-a-page then https://example.atlassian.net/wiki/spaces/SEA/pages/4242/Pilot-book.",
                       deleted: false,
                     },
                   },
@@ -262,7 +279,12 @@ describe("loadGraphContext", () => {
       expect(result.stopovers.map((item) => item.key)).toEqual(["LAND-2"]);
       expect(result.teams[0].displayName).toBe("Bridge watch");
       expect(result.goals[0].name).toBe("Safe landfalls");
-      expect(result.pages[0]).toMatchObject({ pageId: "4242", creatorName: "Grace Hopper" });
+      expect(result.pages[0]).toMatchObject({
+        pageId: "4242",
+        creatorName: "Grace Hopper",
+        webUrl: "https://example.atlassian.net/wiki/spaces/SEA/pages/4242/Pilot-book",
+      });
+      expect(result.pages[0].webUrl).not.toContain("evil.example");
     }
   });
 
@@ -313,22 +335,53 @@ describe("loadGraphContext", () => {
 });
 
 describe("attachFleetVerdicts", () => {
-  it("adds sibling verdicts and never rewrites the current issue", async () => {
+  it("lists only assessed landfalls and never rewrites the current issue", async () => {
     const graph: GraphContext = {
       ...EMPTY_AVAILABLE,
       stopovers: [
         { id: "a", key: "LAND-1", summary: "Current" },
         { id: "b", key: "LAND-2", summary: "Sibling" },
+        { id: "c", key: "LAND-3", summary: "Not a landfall" },
       ],
     };
     const assessed: string[] = [];
     const result = await attachFleetVerdicts(graph, "LAND-1", async (key) => {
       assessed.push(key);
+      if (key === "LAND-3") return { status: "INCOMPLETE" };
       return { status: "ASSESSED", verdict: "BLOCKED" };
     });
+    expect(assessed).toEqual(["LAND-2", "LAND-3"]);
+    expect(result.status === "AVAILABLE" && result.stopovers).toEqual([
+      { id: "b", key: "LAND-2", summary: "Sibling", verdict: "BLOCKED" },
+    ]);
+    expect(result.status === "AVAILABLE" && result.notes.join(" ")).toContain("no landfall verdict");
+  });
+
+  it("stops assessing once the fleet time budget is spent", async () => {
+    const graph: GraphContext = {
+      ...EMPTY_AVAILABLE,
+      stopovers: [
+        { id: "b", key: "LAND-2", summary: "First" },
+        { id: "c", key: "LAND-3", summary: "Second" },
+      ],
+    };
+    const times = [0, 0, FLEET_ASSESS_BUDGET_MS];
+    let tick = 0;
+    const assessed: string[] = [];
+    const result = await attachFleetVerdicts(
+      graph,
+      "LAND-1",
+      async (key) => {
+        assessed.push(key);
+        return { status: "ASSESSED", verdict: "READY" };
+      },
+      () => times[Math.min(tick++, times.length - 1)],
+    );
+    expect(FLEET_ASSESS_CAP).toBe(4);
     expect(assessed).toEqual(["LAND-2"]);
-    expect(result.status === "AVAILABLE" && result.stopovers[1].verdict).toBe("BLOCKED");
-    expect(result.status === "AVAILABLE" && result.stopovers[0].verdict).toBeUndefined();
+    expect(result.status === "AVAILABLE" && result.stopovers.map((item) => item.key)).toEqual(["LAND-2"]);
+    expect(result.status === "AVAILABLE" && result.notes.join(" ")).toContain("were not assessed");
+    expect(result.status === "AVAILABLE" && result.stopoversTruncated).toBe(true);
   });
 });
 

@@ -802,9 +802,9 @@ const GraphContextCard = (props: { graph: PanelState["graph"] }) => {
         {graph.truncated ? <Text>More comments exist than the 25 shown.</Text> : null}
       </Stack>
       <Stack space="space.100">
-        <Heading size="small">Other stopovers in this Jira project</Heading>
+        <Heading size="small">Other assessed landfalls in this Jira project</Heading>
         {graph.stopovers.length === 0 ? (
-          <Text>No other work items were returned for this project.</Text>
+          <Text>No other work item in this project had a landfall verdict within the assessment limit.</Text>
         ) : (
           graph.stopovers.map((item) => {
             const verdict = item.verdict ? ` — ${item.verdict}` : "";
@@ -818,7 +818,9 @@ const GraphContextCard = (props: { graph: PanelState["graph"] }) => {
             );
           })
         )}
-        {graph.stopoversTruncated ? <Text>More project work items exist than the 25 shown.</Text> : null}
+        {graph.stopoversTruncated ? (
+          <Text>Not every project work item was assessed. The graph page or the fleet limit was reached.</Text>
+        ) : null}
       </Stack>
       <Stack space="space.100">
         <Heading size="small">Linked Confluence pages</Heading>
