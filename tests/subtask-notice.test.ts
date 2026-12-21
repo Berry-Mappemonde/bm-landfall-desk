@@ -33,7 +33,7 @@ describe("panel subtask notice", () => {
         createdRecords: [{ issueKey: "LAND-21" }, { issueKey: "LAND-22" }],
         existingRecords: [],
       }),
-    ).toBe("Subtask LAND-21 and LAND-22 created.");
+    ).toBe("Subtasks LAND-21 and LAND-22 created.");
   });
 
   it("does not present a pre-existing verdict subtask as newly created", () => {
@@ -55,6 +55,6 @@ describe("panel subtask notice", () => {
         createdRecords: [],
         existingRecords: [{ issueKey: "LAND-21" }, { issueKey: "LAND-22" }],
       }),
-    ).toBe("Subtask LAND-21 and LAND-22 already exist.");
+    ).toBe("Subtasks LAND-21 and LAND-22 already exist.");
   });
 });

@@ -61,10 +61,11 @@ function subtaskNotice(response: SubtaskResponse): string {
   if (created || existing) {
     const parts: string[] = [];
     if (created) {
-      parts.push(`Subtask ${created} created.`);
+      parts.push(`${created.includes(" and ") ? "Subtasks" : "Subtask"} ${created} created.`);
     }
     if (existing) {
-      parts.push(`Subtask ${existing} already ${existing.includes(" and ") ? "exist" : "exists"}.`);
+      const plural = existing.includes(" and ");
+      parts.push(`${plural ? "Subtasks" : "Subtask"} ${existing} already ${plural ? "exist" : "exists"}.`);
     }
     return parts.join(" ");
   }

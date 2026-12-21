@@ -147,7 +147,7 @@ export async function createRecommendedSubtask(
       idempotencyKey: `bm.landfall.subtask.${parentIssueId}.${assertLabel("human-verification")}`,
       summary: `[Landfall human verification] ${assessment.name}`,
       labels: ["bm-landfall-subtask", "landfall-human-verification"],
-      description: `${MUTED_SENSOR_BADGE}. The sensor on this issue has no usable live measurement, so a person must verify this landfall. Assessment clock ${assessment.assessmentClock}. Verdict ${assessment.verdict}. Parent ${issue.key}.`,
+      description: `${MUTED_SENSOR_BADGE}. The AIS or live position reading on this issue has no usable live measurement, so a person must verify this landfall. Assessment clock ${assessment.assessmentClock}. Verdict ${assessment.verdict}. Parent ${issue.key}.`,
       verdict: "HUMAN_VERIFICATION",
     });
     humanVerification = check.record;

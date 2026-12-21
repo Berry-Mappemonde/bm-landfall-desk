@@ -183,6 +183,10 @@ describe("createRecommendedSubtask", () => {
     const posts = client.calls.filter((call: RecordedCall) => call.method === "POST" && call.path === "/rest/api/3/issue");
     expect(posts).toHaveLength(2);
     expect((posts[1].body as { fields: { summary: string } }).fields.summary).toBe("[Landfall human verification] Marigot arrival");
+    expect(JSON.stringify(posts[1].body)).toContain(
+      "The AIS or live position reading on this issue has no usable live measurement",
+    );
+    expect(JSON.stringify(posts[1].body)).not.toContain("The sensor on this issue has no usable live measurement");
 
     const again = await createRecommendedSubtask({ parentIssueId: "20020" }, deps);
     expect(again.created).toBe(false);
