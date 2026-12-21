@@ -2,7 +2,7 @@ import Resolver from "@forge/resolver";
 import { createRecommendedSubtask } from "../actions";
 import { asUserGraph } from "../graph";
 import { asUserClient } from "../jira";
-import { loadPanel, refreshConditions, savePanel } from "../panel";
+import { loadPanel, refreshConditions, refreshMarineConditions, savePanel } from "../panel";
 import { prepareTolokaBatch, recordGoldDecision, saveRovoReading, saveSampleReview } from "../review-assessment";
 
 const resolver = new Resolver();
@@ -38,12 +38,17 @@ function graphLookup(issue: { id: string; cloudId?: string }) {
 
 resolver.define("loadPanel", async (request) => {
   const issue = currentIssue(request.context);
-  return loadPanel(asUserClient(), issue.ref, new Date(), graphLookup(issue), {}, {});
+  return loadPanel(asUserClient(), issue.ref, new Date(), graphLookup(issue), {}, {}, {});
 });
 
 resolver.define("refreshConditions", async (request) => {
   const issue = currentIssue(request.context);
-  return refreshConditions(asUserClient(), issue.ref, request.payload ?? {}, {});
+  const expected = request.payload ?? {};
+  const [liveConditions, marineConditions] = await Promise.all([
+    refreshConditions(asUserClient(), issue.ref, expected, {}),
+    refreshMarineConditions(asUserClient(), issue.ref, expected, {}),
+  ]);
+  return { liveConditions, marineConditions };
 });
 
 resolver.define("saveEvidence", async (request) => {
@@ -51,7 +56,7 @@ resolver.define("saveEvidence", async (request) => {
   const raw = (request.payload as { values?: unknown } | undefined)?.values;
   const values = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   try {
-    return await savePanel(asUserClient(), issue.ref, values, new Date(), graphLookup(issue), {}, {});
+    return await savePanel(asUserClient(), issue.ref, values, new Date(), graphLookup(issue), {}, {}, {});
   } catch (error) {
     const message = error instanceof Error ? error.message : "The evidence could not be saved.";
     return { ok: false as const, problems: [message] };
@@ -73,7 +78,7 @@ async function reviewResponse(
   issue: ReturnType<typeof currentIssue>,
   result: Awaited<ReturnType<typeof saveSampleReview>>,
 ) {
-  const panel = await loadPanel(asUserClient(), issue.ref, new Date(), graphLookup(issue), {}, {});
+  const panel = await loadPanel(asUserClient(), issue.ref, new Date(), graphLookup(issue), {}, {}, {});
   const notice = result.status === "REFUSED" ? result.reason
     : result.status !== "ASSESSED" || panel.review.status !== "ASSESSED" ||
       JSON.stringify(result.review) !== JSON.stringify(panel.review.review)
