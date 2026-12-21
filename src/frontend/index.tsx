@@ -46,6 +46,33 @@ interface SubtaskResponse {
   created?: boolean;
   error?: string;
   record?: { issueKey: string };
+  humanVerification?: { issueKey: string };
+  createdRecords?: Array<{ issueKey: string }>;
+  existingRecords?: Array<{ issueKey: string }>;
+}
+
+function subtaskKeys(records: Array<{ issueKey: string }> | undefined): string {
+  return (records ?? []).map((record) => record.issueKey).filter(Boolean).join(" and ");
+}
+
+function subtaskNotice(response: SubtaskResponse): string {
+  const created = subtaskKeys(response.createdRecords);
+  const existing = subtaskKeys(response.existingRecords);
+  if (created || existing) {
+    const parts: string[] = [];
+    if (created) {
+      parts.push(`${created.includes(" and ") ? "Subtasks" : "Subtask"} ${created} created.`);
+    }
+    if (existing) {
+      const plural = existing.includes(" and ");
+      parts.push(`${plural ? "Subtasks" : "Subtask"} ${existing} already ${plural ? "exist" : "exists"}.`);
+    }
+    return parts.join(" ");
+  }
+  if (response.created) {
+    return `Subtask ${response.record?.issueKey ?? ""} created.`;
+  }
+  return `Subtask ${response.record?.issueKey ?? ""} already exists for this verdict.`;
 }
 
 const App = () => {
@@ -167,10 +194,8 @@ const App = () => {
       const response = (await invoke("createSubtask")) as SubtaskResponse;
       if (!response.ok) {
         setNotice(response.error ?? "Subtask creation failed.");
-      } else if (response.created) {
-        setNotice(`Subtask ${response.record?.issueKey ?? ""} created.`);
       } else {
-        setNotice(`Subtask ${response.record?.issueKey ?? ""} already exists for this verdict.`);
+        setNotice(subtaskNotice(response));
       }
     } catch {
       setNotice("Subtask creation failed.");
@@ -288,9 +313,10 @@ const App = () => {
             {panel.defaultThresholds.block_gap_km} km, review age{" "}
             {panel.defaultThresholds.review_age_days} days, block age{" "}
             {panel.defaultThresholds.block_age_days} days). Each review threshold must stay below its
-            block threshold. The sensor fields are optional: declare the local sensor as live or
-            muted with its last reading time, and a muted (or long-silent) sensor shows the
-            "Muted Sensor / Prediction Only" badge. The sensor never changes the verdict.
+            block threshold. The AIS or live position fields are optional: declare the AIS or live
+            position as live or muted with its last reading time, and a muted (or long-silent)
+            measurement shows the "Muted Sensor / Prediction Only" badge. The sensor never changes
+            the verdict.
           </Text>
           <Inline space="space.100">
             {panel.examples.map((example) => (

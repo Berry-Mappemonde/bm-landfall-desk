@@ -18,9 +18,9 @@ export const MUTED_SENSOR_BADGE = "Muted Sensor / Prediction Only";
 export const SENSOR_STALE_HOURS = 24;
 
 export const SENSOR_FIELD_LABELS = {
-  sensor_name: "Sensor name",
-  sensor_state: "Sensor state",
-  sensor_last_reading_at: "Sensor last reading at",
+  sensor_name: "AIS or live position name",
+  sensor_state: "AIS or live position state",
+  sensor_last_reading_at: "AIS or live position last reading at",
 } as const;
 
 const LIVE_WORDS = new Set(["live", "online", "active", "en ligne", "actif"]);

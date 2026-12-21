@@ -2,13 +2,19 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { assessEvidence, assessmentDate } from "../src/domain/evaluator";
 import {
+  EVIDENCE_FIELD_LABELS,
   evidenceToFields,
   fieldsFromDescription,
   fieldsToDescriptionLines,
   parseEvidence,
   type EvidenceFields,
 } from "../src/domain/evidence";
-import { assessSensor, MUTED_SENSOR_BADGE, SENSOR_STALE_HOURS } from "../src/domain/sensor";
+import {
+  assessSensor,
+  MUTED_SENSOR_BADGE,
+  SENSOR_FIELD_LABELS,
+  SENSOR_STALE_HOURS,
+} from "../src/domain/sensor";
 import { runAssessment } from "../src/rovo";
 import { doc, fakeJira, issueResponse } from "./fake-jira";
 
@@ -35,6 +41,21 @@ function assess(fields: EvidenceFields) {
 }
 
 describe("muted sensor badge", () => {
+  it("names AIS or live position in the sensor fields and keeps the muted badge from main", () => {
+    expect(MUTED_SENSOR_BADGE).toBe("Muted Sensor / Prediction Only");
+    expect(SENSOR_FIELD_LABELS).toEqual({
+      sensor_name: "AIS or live position name",
+      sensor_state: "AIS or live position state",
+      sensor_last_reading_at: "AIS or live position last reading at",
+    });
+    expect(EVIDENCE_FIELD_LABELS.sensor_name).toBe(SENSOR_FIELD_LABELS.sensor_name);
+    expect(EVIDENCE_FIELD_LABELS.sensor_state).toBe(SENSOR_FIELD_LABELS.sensor_state);
+    expect(EVIDENCE_FIELD_LABELS.sensor_last_reading_at).toBe(SENSOR_FIELD_LABELS.sensor_last_reading_at);
+    const muted = assess({ ...READY_FIELDS, sensor_state: "muted" });
+    expect(muted.sensor.badge).toBe(MUTED_SENSOR_BADGE);
+    expect(muted.verdict).toBe("READY");
+  });
+
   it("badges a muted sensor without changing the verdict or the reasons", () => {
     const plain = assess(READY_FIELDS);
     const muted = assess({
@@ -127,6 +148,18 @@ describe("muted sensor badge", () => {
       state: "muted",
       lastReadingAt: "2026-12-02T00:00:00Z",
     });
+    const named = fieldsFromDescription(
+      [
+        "AIS or live position name: Harbour gauge",
+        "AIS or live position state: muted",
+        "AIS or live position last reading at: 2026-12-02",
+      ].join("\n"),
+    );
+    expect(named).toMatchObject({
+      sensor_name: "Harbour gauge",
+      sensor_state: "muted",
+      sensor_last_reading_at: "2026-12-02",
+    });
   });
 
   it("round-trips the sensor through fields and description lines", () => {
@@ -154,7 +187,7 @@ describe("muted sensor badge", () => {
     expect(badState.ok).toBe(false);
     if (!badState.ok) {
       expect(badState.problems).toEqual([
-        { field: "sensor_state", message: 'Sensor state must be live or muted, got "sleepy".' },
+        { field: "sensor_state", message: 'AIS or live position state must be live or muted, got "sleepy".' },
       ]);
     }
     const noState = parseEvidence({ ...READY_FIELDS, sensor_name: "Gauge" });
@@ -197,6 +230,7 @@ describe("muted sensor badge", () => {
     expect(result.assessment.sensor.badge).toBe(MUTED_SENSOR_BADGE);
     const frontend = readFileSync("src/frontend/index.tsx", "utf8");
     expect(frontend).toContain("assessment.sensor.badge");
+    expect(frontend).toContain("AIS or live position");
     expect(readFileSync("manifest.yml", "utf8")).toContain("Muted Sensor / Prediction");
   });
 });
