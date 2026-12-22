@@ -286,14 +286,44 @@ const EMPTY_AVAILABLE = {
 };
 
 /**
- * Reads related comments and optional wider graph context for a work item, as the current user.
- * Never throws: HTTP errors, GraphQL errors, missing scopes (empty successful results) and
- * malformed payloads become an UNAVAILABLE or empty AVAILABLE context.
+ * Longest wait for one Teamwork Graph request. Forge stops a panel resolver after 25 seconds, and the
+ * panel waits for the graph before it shows the verdict, so a request that never answers must end here.
  */
-export async function loadGraphContext(lookup?: GraphLookup): Promise<GraphContext> {
-  if (!lookup) {
+export const TEAMWORK_GRAPH_TIMEOUT_MS = 3000;
+
+/** The same client, with every request rejected after `TEAMWORK_GRAPH_TIMEOUT_MS`. */
+function withTimeout(graph: TeamworkGraphClient): TeamworkGraphClient {
+  return {
+    async request(query, variables) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        return await Promise.race([
+          graph.request(query, variables),
+          new Promise<never>((_resolve, reject) => {
+            timer = setTimeout(
+              () => reject(new Error(`Teamwork Graph did not answer within ${TEAMWORK_GRAPH_TIMEOUT_MS} ms.`)),
+              TEAMWORK_GRAPH_TIMEOUT_MS,
+            );
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  };
+}
+
+/**
+ * Reads related comments and optional wider graph context for a work item, as the current user.
+ * Never throws, and never waits more than `TEAMWORK_GRAPH_TIMEOUT_MS` for one graph request: timeouts,
+ * HTTP errors, GraphQL errors, missing scopes (empty successful results) and malformed payloads become
+ * an UNAVAILABLE or empty AVAILABLE context.
+ */
+export async function loadGraphContext(request?: GraphLookup): Promise<GraphContext> {
+  if (!request) {
     return UNAVAILABLE("Teamwork Graph was not called.");
   }
+  const lookup: GraphLookup = { ...request, graph: withTimeout(request.graph) };
   const ari = jiraWorkItemAri(lookup.cloudId, lookup.issueId);
   if (!ari) {
     return UNAVAILABLE("The issue ARI could not be built (cloud id and numeric issue id are required).");
