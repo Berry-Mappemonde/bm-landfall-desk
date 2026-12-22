@@ -211,23 +211,25 @@ export function renderReportFormHtml(prefill: ReportFormPrefill): string {
 <title>${escapeHtml(t.title)}</title>
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;padding:0;height:100%;background:#e8eef4;color:#0f172a;font:13px/1.35 system-ui,-apple-system,sans-serif}
-.page{min-height:100%;display:flex;flex-direction:column}
-header{height:52px;max-height:56px;background:linear-gradient(90deg,#073B75,#002D62);color:#fff;display:flex;align-items:center;justify-content:space-between;padding:0 14px;flex:0 0 52px}
+html,body{margin:0;padding:0;width:100%;height:100%;background:#fff;color:#0f172a;font:13px/1.35 system-ui,-apple-system,sans-serif}
+.page{min-height:100vh;min-height:100dvh;width:100%;display:flex;flex-direction:column}
+header{height:52px;max-height:56px;width:100%;background:linear-gradient(90deg,#073B75,#002D62);color:#fff;display:flex;align-items:center;justify-content:space-between;padding:0 16px;flex:0 0 52px}
 header h1{margin:0;font-size:15px;font-weight:650}
 header p{margin:0;font-size:11px;opacity:.85}
 .lang a{color:#fff;text-decoration:none;border:1px solid rgba(255,255,255,.45);border-radius:3px;padding:1px 6px;font-size:11px;margin-left:4px}
 .lang a[aria-current="true"]{background:#fff;color:#073B75}
-.wrap{flex:1;padding:10px 12px 12px;max-width:1240px;width:100%;margin:0 auto}
-.card{background:#fff;border-radius:8px;padding:12px 14px 10px;box-shadow:0 1px 2px rgba(15,23,42,.08)}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px}
+.wrap{flex:1;min-height:0;width:100%;display:flex;flex-direction:column;padding:0;margin:0}
+.card{flex:1;min-height:0;width:100%;display:flex;flex-direction:column;background:#fff;border-radius:0;padding:12px 16px 10px;box-shadow:none}
+.grid{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:minmax(0,1fr) auto;gap:8px 20px}
+.col{min-width:0;min-height:0;display:flex;flex-direction:column}
+.col-main .grow{flex:1;min-height:0;display:flex;flex-direction:column}
 .field{margin:0 0 8px}
 label{display:block;font-weight:600;margin:0 0 3px;font-size:12px}
-input,select,textarea{width:100%;border:1px solid #cbd5e1;border-radius:4px;padding:6px 8px;font:inherit;background:#fff}
+input,select,textarea{width:100%;max-width:100%;border:1px solid #cbd5e1;border-radius:4px;padding:6px 8px;font:inherit;background:#fff}
 input[type=file]{padding:4px 6px;background:#f8fafc}
-textarea{min-height:168px;max-height:220px;resize:none}
+textarea{flex:1;min-height:168px;max-height:none;resize:none}
 .hint{margin:2px 0 0;color:#64748b;font-size:11px}
-.footer{grid-column:1/-1;display:flex;gap:10px;align-items:center;justify-content:space-between;border-top:1px solid #e2e8f0;padding-top:8px;margin-top:2px}
+.footer{grid-column:1/-1;display:flex;gap:10px;align-items:center;justify-content:space-between;border-top:1px solid #e2e8f0;padding-top:8px;margin-top:auto}
 .privacy{margin:0;color:#475569;font-size:11px;max-width:70%}
 button{background:#073B75;color:#fff;border:0;border-radius:4px;padding:7px 14px;font:inherit;font-weight:650;cursor:pointer}
 button[disabled]{opacity:.6;cursor:wait}
@@ -235,12 +237,26 @@ button[disabled]{opacity:.6;cursor:wait}
 .msg.err{color:#b91c1c}
 .msg.ok{color:#166534}
 .hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
+@media (min-width:768px){
+  html,body{overflow:hidden}
+}
+@media (min-width:768px) and (max-width:1023px){
+  .card{padding:10px 12px 8px}
+  .grid{gap:8px 12px}
+}
 @media (max-width:767px){
-  html,body{height:auto}
-  .grid{grid-template-columns:1fr}
-  textarea{min-height:120px}
-  .footer{flex-direction:column;align-items:stretch}
+  html,body{height:auto;overflow-x:hidden}
+  .page{min-height:0;height:auto}
+  .wrap,.card,.grid,.col,.col-main .grow{flex:none;min-height:0;height:auto}
+  .grid{grid-template-columns:1fr;grid-template-rows:auto}
+  header{height:auto;max-height:none;min-height:52px;flex-wrap:wrap;gap:6px;padding:8px 12px}
+  input,select,textarea,button{font-size:16px;min-height:40px}
+  input[type=file]{padding:8px}
+  textarea{min-height:140px;flex:none}
+  .footer{flex-direction:column;align-items:stretch;margin-top:8px}
   .privacy{max-width:none}
+  button{width:100%}
+  .lang a{display:inline-flex;align-items:center;justify-content:center;min-height:40px;min-width:40px;font-size:16px}
 }
 </style>
 </head>
@@ -263,7 +279,7 @@ button[disabled]{opacity:.6;cursor:wait}
       <input id="company" name="company" type="text" tabindex="-1" autocomplete="off" aria-hidden="true">
     </div>
     <div class="grid">
-      <div>
+      <div class="col">
         <div class="field">
           <label for="email">${escapeHtml(t.email)}*</label>
           <input id="email" name="email" type="email" maxlength="254" required value="${escapeHtml(prefill.email)}">
@@ -282,12 +298,12 @@ button[disabled]{opacity:.6;cursor:wait}
           <p class="hint">${escapeHtml(t.attachmentHint)}</p>
         </div>
       </div>
-      <div>
+      <div class="col col-main">
         <div class="field">
           <label for="summary">${escapeHtml(t.summary)}*</label>
           <input id="summary" name="summary" type="text" maxlength="200" required value="${escapeHtml(prefill.summary)}">
         </div>
-        <div class="field">
+        <div class="field grow">
           <label for="description">${escapeHtml(t.description)}</label>
           <textarea id="description" name="description" maxlength="4000">${escapeHtml(prefill.description)}</textarea>
         </div>

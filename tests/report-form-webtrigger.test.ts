@@ -141,7 +141,17 @@ describe("public report form web trigger", () => {
     expect(response.body).toContain("@media (max-width:767px)");
     expect(response.body).toContain("height:52px");
     expect(response.body).toContain("max-height:56px");
+    expect(response.body).toContain("min-height:100vh");
+    expect(response.body).toContain("min-height:100dvh");
+    expect(response.body).toContain("margin-top:auto");
+    expect(response.body).toContain("max-height:none");
+    expect(response.body).toContain("min-height:168px");
+    expect(response.body).not.toContain("max-width:1240px");
+    expect(response.body).not.toContain("max-height:220px");
     expect(response.body).not.toContain("216px");
+    expect(response.body).toContain("font-size:16px");
+    expect(response.body).toContain("min-height:40px");
+    expect(response.body).toContain("min-height:140px");
     expect(response.body).toContain('name="company"');
     expect(response.body).toContain('tabindex="-1"');
     expect(response.body).toContain('aria-hidden="true"');
