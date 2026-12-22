@@ -22,6 +22,7 @@ export interface IssueSummary {
   key: string;
   summary: string;
   projectKey?: string;
+  projectId?: string;
 }
 
 export type IssueAssessment =
@@ -81,6 +82,7 @@ export async function assessIssue(client: JiraClient, issueRef: string, now: Dat
     key: String(payload.key ?? ref),
     summary: typeof summaryField === "string" ? summaryField : "",
     projectKey: (payload.fields?.project as { key?: string } | undefined)?.key,
+    projectId: readProjectId(payload.fields?.project),
   };
 
   const propertyResponse = await client.request(`/rest/api/3/issue/${ref}/properties/${EVIDENCE_PROPERTY_KEY}`);
@@ -154,4 +156,18 @@ export async function saveEvidence(
     body: { schema: EVIDENCE_PROPERTY_SCHEMA, fields: stored },
   });
   return { ok: true, result: await assessIssue(client, ref, now) };
+}
+
+function readProjectId(project: unknown): string | undefined {
+  if (!project || typeof project !== "object") {
+    return undefined;
+  }
+  const id = (project as { id?: unknown }).id;
+  if (typeof id === "number" && Number.isFinite(id)) {
+    return String(id);
+  }
+  if (typeof id === "string" && /^[0-9]+$/.test(id.trim())) {
+    return id.trim();
+  }
+  return undefined;
 }
