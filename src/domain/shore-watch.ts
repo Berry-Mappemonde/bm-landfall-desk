@@ -1,12 +1,22 @@
 import { readingTimeMs } from "./reading-time";
+import { isSha256 } from "./meae";
 import type { Verdict } from "./types";
 
-export interface Source {
+interface DatedSource {
   name: string;
-  label: "illustrative" | "recorded";
   asOf: string;
   validUntil: string;
 }
+
+export interface LiveSource extends DatedSource {
+  label: "live";
+  url: string;
+  fetchedAt: string;
+  sha256: string;
+  attribution: string;
+}
+
+export type Source = LiveSource | (DatedSource & { label: "illustrative" | "recorded" });
 
 interface Window {
   start: string;
@@ -43,16 +53,23 @@ export interface RiskSignal {
   current: Snapshot;
 }
 
-export interface Decision {
+export interface PendingDecision {
   state: "PENDING";
   selectedCandidateId: null;
 }
+
+export type Decision = PendingDecision | {
+  state: "APPROVED";
+  selectedCandidateId: string;
+  approvedAt: string;
+  authority: "captain";
+};
 
 export interface Incident {
   readonly key: string;
   readonly baseline: Leg;
   readonly signal: RiskSignal;
-  readonly decision: Decision;
+  readonly decision: PendingDecision;
   readonly conflictingUpdate?: true;
 }
 
@@ -93,8 +110,10 @@ function ordered(window: Window): boolean {
 }
 
 function qualified(source: Source): boolean {
-  return !!source && !!clean(source.name) && ["illustrative", "recorded"].includes(source.label)
-    && time(source.asOf) < time(source.validUntil);
+  if (!source || !clean(source.name) || !(time(source.asOf) < time(source.validUntil))) return false;
+  if (source.label !== "live") return source.label === "illustrative" || source.label === "recorded";
+  return isSha256(source.sha256) && !!clean(source.attribution) && /^https:\/\//.test(source.url)
+    && time(source.asOf) <= time(source.fetchedAt) && time(source.fetchedAt) < time(source.validUntil);
 }
 
 export function matchSignal(leg: Leg, signal: RiskSignal) {
@@ -222,7 +241,8 @@ export function scoreCandidate(incident: Incident, candidate: Candidate | null |
     ["Plan", baseline?.source], ["Signal", signal?.source],
     ["Simulation", simulation?.source], ["Port and zone evidence", evidence?.source],
   ] as const) {
-    if (!qualified(source) || !Number.isFinite(now) || time(source.asOf) > now) {
+    if (!qualified(source) || !Number.isFinite(now) || time(source.asOf) > now ||
+        (source.label === "live" && time(source.fetchedAt) > now)) {
       reasons.push({ code: "SOURCE_INVALID", detail: `${name} needs dated, labelled provenance at the review time.` });
     } else if (time(source.validUntil) <= now || time(source.validUntil) < arrival) {
       reasons.push({ code: "SOURCE_EXPIRED", detail: `${name} expires at ${source.validUntil}. Recheck through arrival.` });

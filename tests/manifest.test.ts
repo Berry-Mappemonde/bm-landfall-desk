@@ -131,11 +131,12 @@ describe("manifest wiring for real issue fields", () => {
   });
 
   it("keeps backend code out of the panel and its JSON validators", () => {
-    const frontend = readFileSync("src/frontend/index.tsx", "utf8");
+    const frontend = ["index", "watch-review"].map(file =>
+      readFileSync("src/frontend/" + file + ".tsx", "utf8")).join("\n");
     const localImports = [...frontend.matchAll(/^import (type )?[^;]*from "(\.\.?\/[^"]+)";/gm)];
     expect(localImports.length).toBeGreaterThan(0);
     for (const match of localImports) {
-      if (match[2] === "../domain/rovo-reading" || match[2] === "../domain/correction") continue;
+      if (["../domain/rovo-reading", "../domain/correction", "./watch-review"].includes(match[2])) continue;
       expect(match[1], match[2]).toBe("type ");
     }
     // Only the correction parser needs a runtime dependency, the pure geodesy helpers.

@@ -1,0 +1,77 @@
+{
+  "label": "recorded",
+  "page": {
+    "url": "https://www.diplomatie.gouv.fr/fr/information-par-pays/colombie/dernieres-minutes-et-alertes",
+    "httpStatus": 200,
+    "fetchedAt": "2026-12-22T16:19:14Z",
+    "fetchedAtToronto": "2026-12-22T11:19:14-05:00",
+    "attribution": "MEAE · Conseils aux voyageurs · www.diplomatie.gouv.fr",
+    "sha256": "ffd52172b683749634a82a7d451c941529e2c8d0e9f79c99bbc8e5a8f8cc49f5",
+    "items": [
+      {
+        "title": "Situation sécuritaire",
+        "link": "https://www.diplomatie.gouv.fr/fr/information-par-pays/colombie/dernieres-minutes-et-alertes#dernieres_minutes-11152",
+        "date": "2026-12-18",
+        "country": "Colombie",
+        "materialSha256": "e60b866c437da1300a363b6653c0241ad603334f5358740a89682d6d8f75c360"
+      },
+      {
+        "title": "Appel à la vigilance – recrudescence des attaques à la scopolamine en Colombie",
+        "link": "https://www.diplomatie.gouv.fr/fr/information-par-pays/colombie/dernieres-minutes-et-alertes#dernieres_minutes-7984",
+        "date": "2026-03-30",
+        "country": "Colombie",
+        "materialSha256": "60d45f58b474489472c925c42aed162b9c4d03420885015f6224e7b9c2b1642b"
+      },
+      {
+        "title": "Alerte – Volcan Puracé",
+        "link": "https://www.diplomatie.gouv.fr/fr/information-par-pays/colombie/dernieres-minutes-et-alertes#dernieres_minutes-9938",
+        "date": "2026-09-01",
+        "country": "Colombie",
+        "materialSha256": "d18509631c2ec90109d256e1f00818496007af4a2cbb055444e68fdea67001f1"
+      },
+      {
+        "title": "Phénomène météorologique El Niño – appel à la vigilance",
+        "link": "https://www.diplomatie.gouv.fr/fr/information-par-pays/alertes/phenomene-meteorologique-el-nino-appel-a-la-vigilance-5",
+        "date": "2026-10-29",
+        "country": "Colombie",
+        "materialSha256": "c91cbf780b8497f27f0c60edfc20d5da93167bfea9ef3456ff9662099160bf7d"
+      },
+      {
+        "title": "Opérations militaires en cours dans plusieurs régions en Colombie",
+        "link": "https://www.diplomatie.gouv.fr/fr/information-par-pays/colombie/dernieres-minutes-et-alertes#dernieres_minutes-10347",
+        "date": "2026-10-08",
+        "country": "Colombie",
+        "materialSha256": "60d48fd70207dc559f7d37c958eb9e75b255606d52254879d98b3e2d7105932d"
+      },
+      {
+        "title": "Vigilance renforcée pour les ressortissants français à l’étranger",
+        "link": "https://www.diplomatie.gouv.fr/fr/information-par-pays/alertes/vigilance-renforcee-pour-les-ressortissants-francais-a-l-etranger",
+        "date": "2026-09-10",
+        "country": "Colombie",
+        "materialSha256": "61834a7d2dec77fa412fcd31da0faf3e2df63fa68da86e1c13a6c271b3310284"
+      },
+      {
+        "title": "Hausse des cas de rougeole",
+        "link": "https://www.diplomatie.gouv.fr/fr/information-par-pays/alertes/hausse-des-cas-de-rougeole",
+        "date": "2026-03-13",
+        "country": "Colombie",
+        "materialSha256": "1e686d69d18c94278ff93a13b7c39235a3aaac5c6d17f76d67fb30b1e79655e4"
+      }
+    ]
+  },
+  "selectedLink": "https://www.diplomatie.gouv.fr/fr/information-par-pays/colombie/dernieres-minutes-et-alertes#dernieres_minutes-11152",
+  "quote": "Le risque d’attentat demeure très élevé.",
+  "level": null,
+  "security": {
+    "url": "https://www.diplomatie.gouv.fr/fr/information-par-pays/colombie/conseils-aux-voyageurs-securite",
+    "httpStatus": 200,
+    "fetchedAt": "2026-12-22T16:19:25Z",
+    "fetchedAtToronto": "2026-12-22T11:19:25-05:00",
+    "sha256": "8df0d8d48c8275500bff27350d440e5b47ef84610255dd4d066c0fae12058945",
+    "attribution": "MEAE · Conseils aux voyageurs · www.diplomatie.gouv.fr",
+    "date": "2026-09-21",
+    "materialSha256": "75b72bcf56c678dbebf1abbe200f06216831d436c0a48ef31c770b6f23faf927",
+    "zone": "Côte pacifique",
+    "heading": "Zones formellement déconseillées"
+  }
+}

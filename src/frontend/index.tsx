@@ -27,6 +27,7 @@ import { parseReadingReply } from "../domain/rovo-reading";
 import type { BlueIntelligenceReview } from "../domain/review";
 import type { PanelState } from "../panel";
 import type { ShoreWatchExample } from "../shore-watch-example";
+import { WatchReview } from "./watch-review";
 
 type FormValues = Record<string, string>;
 
@@ -350,6 +351,7 @@ const App = () => {
         </SectionMessage>
       ) : null}
 
+      {panel ? <WatchReview key={"watch-" + (issue?.key || issue?.id)} /> : null}
       <ShoreWatch key={issue?.key || issue?.id} />
       {panel ? <CorrectionPreview key={"correction-" + (issue?.key || issue?.id)} /> : null}
     </Stack>
@@ -443,7 +445,7 @@ const ShoreWatch = () => {
   return (
     <Stack space="space.100">
       <Inline space="space.100">
-        <Button onClick={toggle}>{view === "closed" ? "Shore Watch · Prototype" : "Close Shore Watch"}</Button>
+        <Button onClick={toggle}>{view === "closed" ? "Shore Watch · Illustrative exercise" : "Close Shore Watch"}</Button>
       </Inline>
       {view === "loading" ? <Spinner label="Loading the Shore Watch example" /> : null}
       {view === "failed" ? (

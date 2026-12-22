@@ -24,6 +24,7 @@
   "devDependencies": {
     "@types/node": "22.20.7",
     "@types/react": "18.3.32",
+    "cheerio": "1.2.0",
     "typescript": "5.9.3",
     "vite": "8.4.1",
     "vitest": "5.1.2",

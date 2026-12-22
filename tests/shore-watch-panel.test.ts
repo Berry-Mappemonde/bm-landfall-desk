@@ -25,7 +25,7 @@ it("opens the read-only replay on request, even when the issue is unavailable", 
   });
   const content = (type: string) => panel.root.findAllByType(type)
     .flatMap((node: { children: string[] }) => node.children).join("");
-  const open = "Shore Watch · Prototype";
+  const open = "Shore Watch · Illustrative exercise";
   const close = "Close Shore Watch";
 
   expect(invoke.mock.calls).toEqual([["loadPanel"]]);
