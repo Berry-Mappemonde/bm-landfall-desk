@@ -34,6 +34,8 @@ function runtimeEntries(): string[] {
     join(srcRoot, "panel.ts"),
     join(srcRoot, "rovo.ts"),
     join(srcRoot, "review-rovo.ts"),
+    join(srcRoot, "webtrigger.ts"),
+    join(srcRoot, "seed.ts"),
   ];
 }
 
@@ -66,11 +68,13 @@ describe("cheerio stays outside the Forge runtime graph", () => {
     expect(readFileSync(join(srcRoot, "meae-watcher.ts"), "utf8")).toContain('from "./meae-parser"');
   });
 
-  it("is unreachable from resolvers, the panel, Rovo handlers and the frontend", () => {
+  it("is unreachable from resolvers, the panel, Rovo handlers, the web trigger, seed and the frontend", () => {
     const reached = [...reachableFrom(runtimeEntries())].map(repoPath).sort();
     expect(reached.some((file) => file.startsWith("src/resolvers/"))).toBe(true);
     expect(reached).toContain("src/frontend/watch-review.tsx");
     expect(reached).toContain("src/shore-watch-review.ts");
+    expect(reached).toContain("src/webtrigger.ts");
+    expect(reached).toContain("src/seed.ts");
     for (const file of reached) {
       expect(offlineHelpers.has(file), file).toBe(false);
       if (file.endsWith(".ts") || file.endsWith(".tsx")) {
