@@ -315,7 +315,11 @@ describe("public report form web trigger", () => {
   });
 
   it("uploads an attachment and still returns 201 with attachmentWarning when upload fails", async () => {
-    const png = Buffer.from("png-bytes").toString("base64");
+    const pngBytes = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    const png = pngBytes.toString("base64");
     const uploaded: string[] = [];
     const ok = await handleReportForm(
       event({
@@ -335,7 +339,7 @@ describe("public report form web trigger", () => {
     );
     expect(ok.statusCode).toBe(201);
     expect(parseBody(ok).issueKey).toBe("BMLT-42");
-    expect(uploaded).toEqual(["BMLT-42:shot.png:image/png:png-bytes"]);
+    expect(uploaded).toEqual([`BMLT-42:shot.png:image/png:${pngBytes.toString()}`]);
 
     const warned = await handleReportForm(
       event({
@@ -357,6 +361,109 @@ describe("public report form web trigger", () => {
       issueKey: "BMLT-42",
     });
     expect(String(parseBody(warned).attachmentWarning)).toMatch(/attachment/i);
+  });
+
+  it("accepts attachments whose bytes match the declared type and rejects spoofed payloads", async () => {
+    const samples: Array<{ filename: string; contentType: string; bytes: Buffer }> = [
+      {
+        filename: "shot.png",
+        contentType: "image/png",
+        bytes: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+          "base64",
+        ),
+      },
+      {
+        filename: "shot.jpg",
+        contentType: "image/jpeg",
+        bytes: Buffer.from(
+          "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/9oACAEBAAA/AN//2Q==",
+          "base64",
+        ),
+      },
+      {
+        filename: "shot.gif",
+        contentType: "image/gif",
+        bytes: Buffer.from("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==", "base64"),
+      },
+      {
+        filename: "shot.webp",
+        contentType: "image/webp",
+        bytes: Buffer.from("UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwACdQAA", "base64"),
+      },
+      {
+        filename: "note.pdf",
+        contentType: "application/pdf",
+        bytes: Buffer.from("%PDF-1.1\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"),
+      },
+      {
+        filename: "note.txt",
+        contentType: "text/plain",
+        bytes: Buffer.from("Marina VHF note.\n"),
+      },
+    ];
+
+    for (const [index, sample] of samples.entries()) {
+      const uploaded: string[] = [];
+      const response = await handleReportForm(
+        event({
+          method: "POST",
+          body: validReport({
+            email: `sample${index}@example.com`,
+            attachment: {
+              filename: sample.filename,
+              contentType: sample.contentType,
+              base64: sample.bytes.toString("base64"),
+            },
+          }),
+        }),
+        {
+          client: () => appClient,
+          store: memoryStore(),
+          uploadAttachment: async (_issueKey, file) => {
+            uploaded.push(file.contentType);
+            return { ok: true, status: 200 };
+          },
+        },
+      );
+      expect(response.statusCode).toBe(201);
+      expect(uploaded).toEqual([sample.contentType]);
+    }
+
+    const png = samples[0]!.bytes;
+    const pdf = samples[4]!.bytes;
+    const exe = Buffer.from("MZ\u0000\u0000This program cannot be run in DOS mode.");
+    const binary = Buffer.from([0x00, 0x01, 0x02, 0xff, 0xfe]);
+    const spoofs: Array<{ filename: string; contentType: string; bytes: Buffer }> = [
+      { filename: "shot.png", contentType: "image/png", bytes: pdf },
+      { filename: "shot.png", contentType: "image/png", bytes: exe },
+      { filename: "shot.png", contentType: "image/png", bytes: binary },
+      { filename: "note.txt", contentType: "text/plain", bytes: pdf },
+      { filename: "note.txt", contentType: "text/plain", bytes: exe },
+      { filename: "note.txt", contentType: "text/plain", bytes: binary },
+      { filename: "shot.jpg", contentType: "image/jpeg", bytes: png },
+    ];
+
+    for (const spoof of spoofs) {
+      appClient = creatingClient();
+      const response = await handleReportForm(
+        event({
+          method: "POST",
+          body: validReport({
+            attachment: {
+              filename: spoof.filename,
+              contentType: spoof.contentType,
+              base64: spoof.bytes.toString("base64"),
+            },
+          }),
+        }),
+        { client: () => appClient, store: memoryStore() },
+      );
+      expect(response.statusCode).toBe(400);
+      expect(parseBody(response).ok).toBe(false);
+      expect(String(parseBody(response).error)).toMatch(/contentType|declared/i);
+      expect(appClient.calls).toHaveLength(0);
+    }
   });
 
   it("returns a clear JSON error when Jira rejects a custom field with 400", async () => {

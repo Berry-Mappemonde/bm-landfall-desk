@@ -422,6 +422,9 @@ function parseAttachment(
   if (bytes.length === 0 || bytes.length > REPORT_ATTACHMENT_MAX_BYTES) {
     return { ok: false, error: "attachment must be at most 2 MB." };
   }
+  if (!attachmentBytesMatchType(contentType, bytes)) {
+    return { ok: false, error: "attachment content does not match the declared contentType." };
+  }
   return {
     ok: true,
     value: {
@@ -430,6 +433,66 @@ function parseAttachment(
       bytes,
     },
   };
+}
+
+function attachmentBytesMatchType(contentType: string, bytes: Buffer): boolean {
+  switch (contentType) {
+    case "image/png":
+      return hasPrefix(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    case "image/jpeg":
+      return hasPrefix(bytes, [0xff, 0xd8, 0xff]);
+    case "image/gif":
+      return hasAsciiPrefix(bytes, "GIF87a") || hasAsciiPrefix(bytes, "GIF89a");
+    case "image/webp":
+      return bytes.length >= 12 && hasAsciiPrefix(bytes, "RIFF") && bytes.subarray(8, 12).toString("ascii") === "WEBP";
+    case "application/pdf":
+      return hasAsciiPrefix(bytes, "%PDF-");
+    case "text/plain":
+      return isPlainTextAttachment(bytes);
+    default:
+      return false;
+  }
+}
+
+function isPlainTextAttachment(bytes: Buffer): boolean {
+  if (bytes.includes(0) || hasDisguisedBinaryHeader(bytes)) {
+    return false;
+  }
+  for (const byte of bytes) {
+    if (byte < 0x20 && byte !== 0x09 && byte !== 0x0a && byte !== 0x0d) {
+      return false;
+    }
+  }
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function hasDisguisedBinaryHeader(bytes: Buffer): boolean {
+  return (
+    hasPrefix(bytes, [0x4d, 0x5a]) ||
+    hasPrefix(bytes, [0x7f, 0x45, 0x4c, 0x46]) ||
+    hasPrefix(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) ||
+    hasPrefix(bytes, [0xff, 0xd8, 0xff]) ||
+    hasAsciiPrefix(bytes, "GIF87a") ||
+    hasAsciiPrefix(bytes, "GIF89a") ||
+    (bytes.length >= 12 && hasAsciiPrefix(bytes, "RIFF") && bytes.subarray(8, 12).toString("ascii") === "WEBP") ||
+    hasAsciiPrefix(bytes, "%PDF-")
+  );
+}
+
+function hasPrefix(bytes: Buffer, signature: number[]): boolean {
+  if (bytes.length < signature.length) {
+    return false;
+  }
+  return signature.every((value, index) => bytes[index] === value);
+}
+
+function hasAsciiPrefix(bytes: Buffer, signature: string): boolean {
+  return bytes.length >= signature.length && bytes.subarray(0, signature.length).toString("ascii") === signature;
 }
 
 export function sanitizeFilename(name: string): string {
