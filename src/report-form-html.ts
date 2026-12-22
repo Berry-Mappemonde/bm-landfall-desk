@@ -249,14 +249,15 @@ button[disabled]{opacity:.6;cursor:wait}
   .page{min-height:0;height:auto}
   .wrap,.card,.grid,.col,.col-main .grow{flex:none;min-height:0;height:auto}
   .grid{grid-template-columns:1fr;grid-template-rows:auto}
-  header{height:auto;max-height:none;min-height:52px;flex-wrap:wrap;gap:6px;padding:8px 12px}
+  header{height:auto;max-height:none;min-height:52px;flex:0 0 auto;flex-wrap:wrap;gap:6px;padding:8px 12px}
   input,select,textarea,button{font-size:16px;min-height:40px}
   input[type=file]{padding:8px}
   textarea{min-height:140px;flex:none}
   .footer{flex-direction:column;align-items:stretch;margin-top:8px}
   .privacy{max-width:none}
   button{width:100%}
-  .lang a{display:inline-flex;align-items:center;justify-content:center;min-height:40px;min-width:40px;font-size:16px}
+  .lang{display:flex;gap:6px}
+  .lang a{display:inline-flex;align-items:center;justify-content:center;min-height:40px;min-width:40px;font-size:16px;margin-left:0}
 }
 </style>
 </head>
