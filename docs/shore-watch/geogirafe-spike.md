@@ -71,3 +71,17 @@ Stop the server with Ctrl+C. To start again from the fixture, stop it and delete
 - A real base map, Web Mercator, or a line crossing the 180° meridian.
 - pygeoapi or any other real server, large datasets, and several people editing at once beyond the conflict above.
 - Browsers other than Chrome, mobile, keyboard-only editing and the French interface.
+
+## MEAE RSS feed
+
+Separate check, 22 December 2026. **No working feed found.** Five ordinary `GET` requests, following redirects:
+
+| Time (UTC) | URL | Final status | Content type | Result |
+| --- | --- | --- | --- | --- |
+| 17:52 | https://www.diplomatie.gouv.fr/spip.php?page=backend_fcv | 200 | `text/html; charset=utf-8` | Two redirects to the home page. Not a feed. |
+| 17:52 | https://www.diplomatie.gouv.fr/fr/mentions-legales-infos-pratiques/flux-rss/ | 404 | `text/html; charset=utf-8` | "Page non trouvée" |
+| 17:52 | https://www.diplomatie.gouv.fr/fr/information-par-pays | 200 | `text/html; charset=utf-8` | Web page. No feed link in its HTML. |
+| 17:52 | https://www.diplomatie.gouv.fr/spip.php?page=backend | 200 | `text/html; charset=utf-8` | Two redirects to the home page. Not a feed. |
+| 17:52 | https://www.diplomatie.gouv.fr/fr/information-par-pays/colombie/dernieres-minutes-et-alertes | 200 | `text/html; charset=utf-8` | Web page. No feed link in its HTML. |
+
+A 200 status alone proves nothing here: the old feed address returns the home page. This does not prove that no feed exists elsewhere on the site. The per-section addresses (`id_rubrique=…`) were not tried. The country pages do load, and the existing offline importer already reads that format. The choice of source is the product owner's.
