@@ -1,0 +1,22 @@
+{
+  "type": "FeatureCollection",
+  "label": "illustrative",
+  "source": "Invented for the GeoGirafe spike. Not a real port, route or plan.",
+  "date": "2026-12-22",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "stop-a",
+      "collection": "stopovers",
+      "geometry": { "type": "Point", "coordinates": [-30.5, 1.5] },
+      "properties": { "name": "Fictional Harbour", "data_label": "illustrative", "base_version": 1 }
+    },
+    {
+      "type": "Feature",
+      "id": "leg-a",
+      "collection": "route_legs",
+      "geometry": { "type": "LineString", "coordinates": [[-32, 0], [-31, 0.4], [-30, 0]] },
+      "properties": { "name": "Fictional leg", "data_label": "illustrative", "base_version": 1 }
+    }
+  ]
+}

@@ -9,6 +9,7 @@ const strings = (items: unknown): items is string[] => Array.isArray(items) && i
 function validView(view: WatchView, action: string, choice?: string): boolean {
   const replay = action === "shoreWatchReplay";
   if (view?.mode !== (replay ? "DATED_REPLAY" : "LIVE") || !strings([view.signal, view.baseline])
+    || !(replay ? strings(view.notes) : view.notes === undefined)
     || !strings(view.sources) || !Array.isArray(view.options) || !view.options.length
     || !view.options.every(o => o && strings([o.id, o.stopover]) && strings(o.reasons)
       && ["READY", "BLOCKED", "NEEDS_REVIEW"].includes(o.verdict)
@@ -80,6 +81,7 @@ export function WatchReview() {
         <Stack space="space.150">
           <SectionMessage appearance="information" title={view.mode === "LIVE" ? "Live test data" : "Dated replay · No live decision"}>
             <Text>{view.signal}</Text>
+            {view.notes?.map((note, index) => <Text key={"note-" + index}>{note}</Text>)}
             {view.sources.map((source, index) => <Text key={index}>{source}</Text>)}
           </SectionMessage>
           <Heading size="small">Frozen plan</Heading>

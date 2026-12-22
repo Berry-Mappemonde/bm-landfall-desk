@@ -1,6 +1,7 @@
 import { getAppContext } from "@forge/api";
 import { createHash } from "node:crypto";
 import { env } from "node:process";
+import plan from "./data/leg-cayenne-papeete-2027.json";
 import recorded from "./data/meae-colombia-2026-12-22.json";
 import { compareMeae, isSha256 } from "./domain/meae";
 import { reviewLive, type WatchView } from "./domain/shore-watch-live";
@@ -9,25 +10,41 @@ import { fetchShoreWatch } from "./shore-watch-client";
 type Result = WatchView | { status: "UNAVAILABLE"; reason: string };
 const unavailable = (reason: string): Result => ({ status: "UNAVAILABLE", reason });
 
-/** One observation, no prior level, arrival window, port evidence or simulation. */
+const COLOMBIA_MRGID = 8426;
+const PANAMA_MRGID = 8423;
+
+/** One observation beside one recorded leg. It never decides whether the notice applies to the voyage. */
 export function replayMeae(): Result {
-  const { page, selectedLink, quote, security } = recorded;
+  const { page, selectedLink, quote } = recorded;
   if (compareMeae(null, page, page.fetchedAt) !== "BASELINE") return unavailable("Invalid MEAE snapshot.");
   const alert = page.items.find(item => item.link === selectedLink);
   if (!alert) return unavailable("Recorded notice missing.");
-  const missing = ["Entry unverified.", "No diversion estimate, ETA window or waypoints.",
-    "No qualified zone and time match. One observation cannot establish a change."];
+  const { leg, zones, source } = plan;
+  const crosses = (mrgid: number) => zones.some(zone => zone.mrgid === mrgid);
+  if (!crosses(COLOMBIA_MRGID)) return unavailable("The recorded leg does not cross Colombia's zone.");
+  if (!crosses(PANAMA_MRGID)) return unavailable("The recorded leg does not cross Panama's zone.");
+  const undecided = ["The lookout has not decided whether the notice applies.", "One observation cannot establish a change in the advice."];
   return {
     mode: "DATED_REPLAY",
     signal: `${alert.country} · ${alert.title} · ${alert.date} · “${quote}” No port level stated in this notice.`,
+    notes: [
+      "This notice is about security in Colombia. On this leg the boat crosses Colombia's maritime zone but does not stop there. "
+        + "Crossing the zone does not prove that the notice applies. The lookout must decide.",
+      "The notice is dated December 2026 and the leg runs from August to October 2027. Check it again before departure.",
+    ],
     sources: [
       `${page.attribution} · ${selectedLink} · fetched ${page.fetchedAtToronto} (Toronto) / ${page.fetchedAt}`,
-      `${security.zone} · “${security.heading}” · ${security.date} · ${security.url} · fetched ${security.fetchedAt}. Regional guidance only. Check exceptions.`,
+      `Plan and route · ${source.repository} · commit ${source.commit} · recorded ${plan.recordedAt}`,
+      `Zones · ${source.zoneAttribution} · simplified geometry`,
     ],
-    baseline: "Scenario only · Pacific v1 · Manta → Buenaventura · No vessel plan or ETA supplied.",
+    baseline: `Official 2027 plan · ${leg.from} → ${leg.to} · planned ${leg.departIso.slice(0, 10)} to `
+      + `${leg.arriveIso.slice(0, 10)} (UTC) · ${leg.distanceNm.toLocaleString("en-US")} NM. ${source.dateNote} `
+      + `Crosses ${zones.length} maritime zones, including Colombia and Panama.`,
     options: [
-      { id: "keep", stopover: "Buenaventura · keep", verdict: "BLOCKED", reasons: missing, pricing: null },
-      { id: "divert", stopover: "Balboa · divert", verdict: "BLOCKED", reasons: missing, pricing: null },
+      { id: "keep", stopover: "Keep the plan: Papeete", verdict: "BLOCKED", pricing: null,
+        reasons: ["Entry at Papeete unverified.", ...undecided] },
+      { id: "divert", stopover: "Stop at Balboa", verdict: "BLOCKED", pricing: null,
+        reasons: ["Entry at Balboa unverified.", "No distance, ETA or route to Balboa has been estimated.", ...undecided] },
     ],
     decision: { state: "PENDING", selectedCandidateId: null }, packet: null, approvalRevision: null,
   };

@@ -113,3 +113,43 @@ At assessment time on a real issue, the Landfall Desk panel fetches runtime mari
 | AMP | `https://blueintelligence.online/api/landfall/assess` | Nearby ProtectedSeas MPAs via Blue Intelligence `amp_near.items`. Timeout 4 s. A 404 is `UNAVAILABLE`. At most 20 areas are kept. |
 
 `manifest.yml` declares exactly these public egress hosts: `https://api.open-meteo.com`, `https://marine-api.open-meteo.com`, `https://api.blueintelligence.online`, and `https://blueintelligence.online`. Development validation only. It does not declare `www.marineregions.org` or `rest.emodnet-bathymetry.eu`.
+
+## Shore Watch replay leg (`src/data/leg-cayenne-papeete-2027.json`)
+
+Recorded on 2026-12-22 from the official 2027 plan. Only leg index 8, Cayenne (Guyane) to Papeete (Polynésie française), was copied. Not for navigation.
+
+| Field | Value |
+| --- | --- |
+| Repository | `Berry-Mappemonde/naviguide-partner-api` |
+| Commit | `75ba7d45331bdb2b21bb80714719e1aab78fe631` |
+
+| File | sha256 | Used for |
+| --- | --- | --- |
+| `data/plan_2027.json` | `acd7c9ba1f608991c9cf224b0290b90a36e1460a0d414385f5ca29ca0da50086` | Endpoints, planned dates, distance (6467 NM) |
+| `data/route_2027.geojson` | `175f9189e39162a87756e28d8320070b22ee3d1cb45088a68161d336e9d57a15` | The 192 route points, unchanged |
+| `data/eez_v12.geojson` | `37351ce0b1f852880bc2c86b546d03e6d81949991b791cc0ef1b7435004e78dd` | Zones crossed. The geometry is not copied. |
+
+**Dates.** The planned dates (2027-08-30 to 2027-10-13, UTC) come from a NAVIGUIDE snapshot of 3 December 2026, shifted by 365 days. They were not recomputed for 2027 weather.
+
+**Zones.** The plan file lists no zones for this leg. The 14 zones were computed by intersecting the route line with the polygons, and checked with a second point-in-polygon method. They are listed in the order the route enters them. The polygons are simplified, so positions close to a limit are approximate. Colombia is MRGID 8426 and Panama is MRGID 8423. Crossing a zone says nothing about whether a travel notice applies.
+
+| Order | Zone | MRGID |
+| --- | --- | --- |
+| 1 | French Exclusive Economic Zone (French Guiana) | 8462 |
+| 2 | Surinamese Exclusive Economic Zone | 8461 |
+| 3 | Guyanese Exclusive Economic Zone | 8460 |
+| 4 | Venezuelan Exclusive Economic Zone | 8433 |
+| 5 | Trinidadian and Tobagonian Exclusive Economic Zone | 8420 |
+| 6 | Dutch Exclusive Economic Zone (Bonaire) | 26520 |
+| 7 | Dutch Exclusive Economic Zone (Curaçao) | 26517 |
+| 8 | Dutch Exclusive Economic Zone (Aruba) | 26519 |
+| 9 | Colombian Exclusive Economic Zone | 8426 |
+| 10 | Panamanian Exclusive Economic Zone | 8423 |
+| 11 | Costa Rican Exclusive Economic Zone | 8424 |
+| 12 | Joint regime area: Costa Rica / Ecuador (Galapagos) | 48968 |
+| 13 | Ecuadorian Exclusive Economic Zone (Galapagos) | 8403 |
+| 14 | French Exclusive Economic Zone (French Polynesia) | 8440 |
+
+The panel shows only the number of zones and names Colombia and Panama.
+
+Attribution: "Flanders Marine Institute — Marine Regions, Maritime Boundaries v12 (CC-BY 4.0)", https://www.marineregions.org/.

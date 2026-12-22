@@ -1,0 +1,38 @@
+{
+  "ogcServers": {
+    "stub": {
+      "url": "http://127.0.0.1:8123/wms",
+      "type": "other",
+      "imageType": "image/svg+xml",
+      "wfsSupport": false,
+      "uses": {
+        "map": { "protocol": "WMS", "url": "http://127.0.0.1:8123/wms" },
+        "edit": { "protocol": "OGC API - Features", "url": "http://127.0.0.1:8123/ogc" }
+      }
+    }
+  },
+  "background_layers": [],
+  "themes": [
+    {
+      "id": 1,
+      "name": "Shore Watch spike",
+      "icon": "images/logo/logo_icon.svg",
+      "functionalities": {},
+      "metadata": { "isExpanded": true, "isChecked": true },
+      "children": [
+        {
+          "id": 10,
+          "name": "Illustrative data",
+          "ogcServer": "stub",
+          "mixed": false,
+          "metadata": { "isExpanded": true, "isChecked": true },
+          "children": [
+            { "id": 11, "name": "stopovers", "type": "WMS", "layers": "stopovers", "metadata": { "isChecked": true } },
+            { "id": 12, "name": "route_legs", "type": "WMS", "layers": "route_legs", "metadata": { "isChecked": true } }
+          ]
+        }
+      ]
+    }
+  ],
+  "errors": []
+}
