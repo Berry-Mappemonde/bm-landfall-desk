@@ -152,7 +152,7 @@ describe("replayMeae", () => {
     const view = replayMeae();
     const notes = "notes" in view ? view.notes?.join(" ") : "";
     expect(notes).toContain("about security in Colombia");
-    expect(notes).toContain("only crosses Colombia's maritime zone");
+    expect(notes).toContain("the boat crosses Colombia's maritime zone but does not stop there.");
     expect(notes).toContain("does not prove that the notice applies. The lookout must decide.");
     expect(notes).toContain("dated December 2026 and the leg runs from August to October 2027. Check it again before departure.");
   });

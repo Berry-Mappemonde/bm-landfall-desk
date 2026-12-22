@@ -28,7 +28,7 @@ export function replayMeae(): Result {
     mode: "DATED_REPLAY",
     signal: `${alert.country} · ${alert.title} · ${alert.date} · “${quote}” No port level stated in this notice.`,
     notes: [
-      "This notice is about security in Colombia. On this leg the boat only crosses Colombia's maritime zone. "
+      "This notice is about security in Colombia. On this leg the boat crosses Colombia's maritime zone but does not stop there. "
         + "Crossing the zone does not prove that the notice applies. The lookout must decide.",
       "The notice is dated December 2026 and the leg runs from August to October 2027. Check it again before departure.",
     ],
