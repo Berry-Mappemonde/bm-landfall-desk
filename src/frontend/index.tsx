@@ -25,6 +25,7 @@ import type { Assessment, CitationAuthority, Verdict } from "../domain/types";
 import { parseReadingReply } from "../domain/rovo-reading";
 import type { BlueIntelligenceReview } from "../domain/review";
 import type { PanelState } from "../panel";
+import type { ShoreWatchExample } from "../shore-watch-example";
 
 type FormValues = Record<string, string>;
 
@@ -347,6 +348,100 @@ const App = () => {
           <Text>{notice}</Text>
         </SectionMessage>
       ) : null}
+
+      <ShoreWatch key={issue?.key || issue?.id} />
+    </Stack>
+  );
+};
+
+// The replay is independent of the current issue. Only opening it calls the read-only resolver.
+const ShoreWatch = () => {
+  const [view, setView] = useState<"closed" | "loading" | "failed" | ShoreWatchExample>("closed");
+  const request = React.useRef(0);
+
+  async function toggle() {
+    const id = ++request.current;
+    if (view !== "closed") {
+      setView("closed");
+      return;
+    }
+    setView("loading");
+    try {
+      const replay = await invoke<ShoreWatchExample>("shoreWatchExample");
+      if (id !== request.current) return;
+      if (!replay || !("example" in replay) || replay.example !== true || replay.readOnly !== true || replay.issueKey !== null ||
+          !replay.incident?.baseline || !replay.incident.signal || !replay.incident.decision ||
+          !replay.candidates?.length || replay.candidates.some(option => !option.reasons?.length)) {
+        setView("failed");
+        return;
+      }
+      setView(replay);
+    } catch {
+      if (id === request.current) setView("failed");
+    }
+  }
+
+  return (
+    <Stack space="space.100">
+      <Inline space="space.100">
+        <Button onClick={toggle}>{view === "closed" ? "Shore Watch · Prototype" : "Close Shore Watch"}</Button>
+      </Inline>
+      {view === "loading" ? <Spinner label="Loading the Shore Watch example" /> : null}
+      {view === "failed" ? (
+        <SectionMessage appearance="warning" title="Shore Watch example unavailable">
+          <Text>Close and reopen the prototype to retry. The issue is unchanged.</Text>
+        </SectionMessage>
+      ) : null}
+      {typeof view === "object" ? <ShoreWatchIncident replay={view} /> : null}
+    </Stack>
+  );
+};
+
+const ShoreWatchIncident = ({ replay }: { replay: ShoreWatchExample }) => {
+  const { baseline, signal, decision } = replay.incident;
+  const source = (item: typeof signal.source) => `${item.name} · ${item.label} · ${item.asOf}`;
+  const windowText = (range: typeof baseline.eta) => `${range.start} to ${range.end}`;
+  return (
+    <Stack space="space.150">
+      <SectionMessage appearance="information" title="Shore Watch · Read-only prototype">
+        <Text>Review clock · {replay.assessmentClock}. {replay.explanation}</Text>
+      </SectionMessage>
+      <Stack space="space.050">
+        <Heading size="small">Risk signal · {signal.zone}</Heading>
+        <Text>{source(signal.source)}</Text>
+        <Text>“{signal.previous.level ?? "Unknown"}” → “{signal.current.level ?? "Unknown"}”</Text>
+        <Text>{signal.current.materialText}</Text>
+        <Text>Valid {windowText(signal.validity)}</Text>
+      </Stack>
+      <Stack space="space.050">
+        <Heading size="small">Frozen plan · {baseline.planVersion} · {baseline.id}</Heading>
+        <Text>{baseline.from} → {baseline.to} · ETA {windowText(baseline.eta)}</Text>
+        <Text>{source(baseline.source)}</Text>
+      </Stack>
+      {replay.candidates.map(({ candidate, verdict, reasons }) => {
+        const { simulation, evidence } = candidate;
+        return (
+          <Stack key={candidate.id} space="space.050">
+            <Inline space="space.100">
+              <Heading size="small">{candidate.stopover} · {candidate.zone}</Heading>
+              <Lozenge appearance={lozengeAppearance(verdict)} isBold>{verdict}</Lozenge>
+            </Inline>
+            {reasons.map(reason => <Text key={reason.code + reason.detail}>{reason.code} · {reason.detail}</Text>)}
+            <Text>{simulation.distanceNm} nautical miles · ETA {windowText(simulation.eta)}</Text>
+            <Text>{source(simulation.source)} · Inputs {simulation.inputVersion}</Text>
+            <Text>
+              “{evidence.level ?? "Unknown"}” · Recorded entry status {evidence.portOfEntryVerified === true
+                ? "verified" : evidence.portOfEntryVerified === false ? "unverified" : "unknown"}
+            </Text>
+            <Text>{source(evidence.source)}</Text>
+          </Stack>
+        );
+      })}
+      <Inline space="space.100">
+        <Heading size="small">Lookout and captain decision</Heading>
+        <Lozenge appearance="inprogress">{decision.state}</Lozenge>
+      </Inline>
+      <Text>The captain has final authority. No route has been selected or sent.</Text>
     </Stack>
   );
 };

@@ -4,6 +4,24 @@ Atlassian Forge app for Codegeist 2026, by Association Berry-Mappemonde. It read
 
 Category: **Specialized Industries** (maritime and logistics port-call formalities). The only Codegeist 2026 bonus prize this submission targets is **Best Agents** (`rovo:agent` + `action`). Atlassian MCP (`rovo:mcp`, Preview) and Teamwork Graph are implemented surfaces and optional context. The agent and the MCP tools run the same assessment as the issue panel, on the same issue fields.
 
+## Shore Watch — read-only branch prototype
+
+Shore Watch helps an expedition’s shore lookout compare alternative stopovers after a risk advisory, damage report or programme change. **This prototype is separate from the installed Codegeist submission.** The captain has final authority. The prototype never chooses a route.
+
+After `npm ci`, replay the decision checks offline with one command.
+
+```sh
+npm test -- shore-watch --reporter=verbose
+```
+
+The [illustrative exercise](src/data/shore-watch.ts) replays a change in MEAE-style advice twice. The [domain module](src/domain/shore-watch.ts) matches a zone on the leg, overlapping ETA and material change, then retains **one in-memory incident** with a frozen plan. The two precomputed alternatives are fictional. East Quay is `BLOCKED` by red-zone advice. West Haven is `NEEDS_REVIEW` because the port evidence expired. The decision stays `PENDING`.
+
+The [issue panel](src/frontend/index.tsx) loads **Shore Watch · Prototype** only on request. The existing read-only Rovo/MCP action `assess-landfall` accepts the explicit example input `{"caseId":"sample-shore-watch"}`. Both use the [same replay and reasons](src/shore-watch-example.ts), with a fixed exercise clock independent of the issue. Tests simulate the Forge bridge.
+
+Live MEAE monitoring, GeoGirafe route editing, the versioned NAVIGUIDE simulation API and live diversion evidence are future work. No Jira incident is created, no approval is stored, and no packet is sent. The branch adds no permissions, network hosts or public endpoint.
+
+Technical extracts from the 22 December pack are available in the [master dossier](docs/shore-watch/00-MASTER-shore-watch-geogirafe-complete-dossier-en.md) and [rerouting concept](docs/shore-watch/shore-watch-reroute-landfall-geogirafe-concept-en.md).
+
 ## What it does on a real issue
 
 1. A work item carries landfall evidence: the route stop position, the stop zone, and the official port record (position, zone, extraction date, validated yes or no). It may also carry its own verdict thresholds (gap and record-age limits); a threshold it does not set keeps the default below.
