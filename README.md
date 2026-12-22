@@ -16,7 +16,7 @@ npm test -- shore-watch --reporter=verbose
 
 The [illustrative exercise](src/data/shore-watch.ts) replays a change in MEAE-style advice twice. The [domain module](src/domain/shore-watch.ts) matches a zone on the leg, overlapping ETA and material change, then retains **one in-memory incident** with a frozen plan. The two precomputed alternatives are fictional. East Quay is `BLOCKED` by red-zone advice. West Haven is `NEEDS_REVIEW` because the port evidence expired. The decision stays `PENDING`.
 
-The [issue panel](src/frontend/index.tsx) loads **Shore Watch · Prototype** only on request. The existing read-only Rovo/MCP action `assess-landfall` accepts the explicit example input `{"caseId":"sample-shore-watch"}`. Both use the [same replay and reasons](src/shore-watch-example.ts), with a fixed exercise clock independent of the issue. Tests simulate the Forge bridge.
+The [issue panel](src/frontend/index.tsx) loads **Shore Watch · Prototype** only on request. The exercise remains available independently of issue loading on this branch. Review its visibility before any release. The read-only Rovo/MCP action `assess-landfall` accepts the explicit example input `{"caseId":"sample-shore-watch"}` in code. The manifest does not advertise this example, so automatic discovery is unverified. Both use the [same replay and reasons](src/shore-watch-example.ts), with a fixed exercise clock independent of the issue. Tests simulate the Forge bridge.
 
 Live MEAE monitoring, GeoGirafe route editing, the versioned NAVIGUIDE simulation API and live diversion evidence are future work. No Jira incident is created, no approval is stored, and no packet is sent. The branch adds no permissions, network hosts or public endpoint.
 
@@ -70,7 +70,9 @@ npm run typecheck
 
 Node.js 22 or newer (`package.json` `engines`, and `app.runtime.name: nodejs22.x` in `manifest.yml`). No Atlassian account, no Forge CLI, and no network beyond `npm install` are required for this path.
 
-`npm test` is `vitest run`. `npm run typecheck` is `tsc --noEmit` and exits 0. `npm run test:watch` is the same suite under `vitest` (watch mode). There is no other npm script.
+`npm test` is `vitest run`. `npm run typecheck` is `tsc --noEmit` and exits 0. `npm run test:watch` is the same suite under `vitest` (watch mode).
+
+**Optional local experiment.** Run `npm run build:correction` and open `dist/map-correction.html` to try the [map correction sandbox](docs/MAP_CORRECTION.md) in French or English. It uses a fictional marina, generates a review package offline and leaves the published map and Jira unchanged. This branch also includes a read-only preview for the issue panel. Neither feature is deployed.
 
 The tests run the PICO vectors, the parsing of fields, description and property, the assessment of arbitrary inputs (including 300 pseudo-random ones checked against the PICO evaluator), the configurable thresholds (defaults unchanged, custom thresholds changing a verdict, invalid thresholds rejected, field and description round-trip), the muted-sensor badge (declared muted, declared live but silent over 24 hours, verdict unchanged, AIS or live position field labels, human-verification subtask when the verdict is not READY and the sensor is muted), the example escales, the live-conditions connector against a fake fetch (success, HTTP error, offline, timeout, malformed body, verdict identical with and without the feed), the marine-conditions connector against a fake fetch (`tests/marine-conditions.test.ts`: waves, depth, `amp_near.items`, HTTP error, offline, timeout, malformed body, verdict identical when the feeds fail), port citation ranking, the verdict source, the panel and the Rovo action against a fake Jira client, the subtask and seed flows, the manifest, the Blue Intelligence review routing and Gold recording (`tests/review.test.ts`), and the Blue Intelligence connector against a fake fetch (`tests/blue-intelligence.test.ts`).
 

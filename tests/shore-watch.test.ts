@@ -132,6 +132,13 @@ describe("Signal qualification and deduplication", () => {
 
 describe("Candidate gates", () => {
   const [incident] = receiveSignal([], leg, advisory);
+  it("refuses an absent candidate before cloning or reading its fields", () => {
+    for (const missing of [null, undefined]) {
+      expect(scoreCandidate(incident, missing, assessmentClock)).toMatchObject({
+        candidate: null, verdict: "BLOCKED", reasons: [{ code: "INVALID_CANDIDATE" }],
+      });
+    }
+  });
   function current(): Candidate {
     const candidate = structuredClone(diversions[1]);
     candidate.evidence.source = {

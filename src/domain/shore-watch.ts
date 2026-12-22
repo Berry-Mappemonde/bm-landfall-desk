@@ -168,7 +168,16 @@ export function receiveSignal(open: readonly Incident[], leg: Leg, signal: RiskS
   return [...open, Object.freeze({ key, baseline, signal: freezeSignal(signal), decision })];
 }
 
-export function scoreCandidate(incident: Incident, candidate: Candidate, clock: string): CandidateAssessment {
+type AbsentCandidate = Omit<CandidateAssessment, "candidate" | "verdict"> & { candidate: null; verdict: "BLOCKED" };
+
+export function scoreCandidate(incident: Incident, candidate: Candidate, clock: string): CandidateAssessment;
+export function scoreCandidate(incident: Incident, candidate: null | undefined, clock: string): AbsentCandidate;
+export function scoreCandidate(incident: Incident, candidate: Candidate | null | undefined, clock: string): CandidateAssessment | AbsentCandidate {
+  if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+    return { candidate: null, verdict: "BLOCKED", reasons: [
+      { code: "INVALID_CANDIDATE", detail: "Missing diversion record. No entry verification available." },
+    ] };
+  }
   const reasons: CandidateAssessment["reasons"] = [];
   const { baseline, signal } = incident;
   // A caller may retain or change its inputs between replays. Keep each verdict with its own evidence.

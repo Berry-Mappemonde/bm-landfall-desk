@@ -22,6 +22,7 @@ import ForgeReconciler, {
 } from "@forge/react";
 import { invoke } from "@forge/bridge";
 import type { Assessment, CitationAuthority, Verdict } from "../domain/types";
+import { parseCorrection } from "../domain/correction";
 import { parseReadingReply } from "../domain/rovo-reading";
 import type { BlueIntelligenceReview } from "../domain/review";
 import type { PanelState } from "../panel";
@@ -350,6 +351,64 @@ const App = () => {
       ) : null}
 
       <ShoreWatch key={issue?.key || issue?.id} />
+      {panel ? <CorrectionPreview key={"correction-" + (issue?.key || issue?.id)} /> : null}
+    </Stack>
+  );
+};
+
+const CorrectionPreview = () => {
+  // Closing the sandbox or switching issues discards the entire local preview.
+  const [raw, setRaw] = useState<string | null>(null);
+  if (raw === null) {
+    return (
+      <Inline space="space.100">
+        <Button onClick={() => setRaw("")}>Preview correction / Aperçu de la correction</Button>
+      </Inline>
+    );
+  }
+
+  const preview = raw ? parseCorrection(raw) : null;
+  const meta = preview?.metadata;
+  return (
+    <Stack space="space.100">
+      <Heading size="small">Cartographic correction / Correction cartographique</Heading>
+      <Text>
+        Sandbox with fictional data. No issue link, submission or verdict change. Origin and PNG are unverified.
+      </Text>
+      <Text>
+        Données fictives. Aucun lien au ticket, envoi ou changement de verdict. Provenance et PNG non vérifiés.
+      </Text>
+      <Label labelFor="correction-geojson">Paste proposal GeoJSON / Coller la proposition GeoJSON</Label>
+      <TextArea id="correction-geojson" value={raw} onChange={(event) => setRaw(event.target.value)} />
+      <Inline space="space.100">
+        <Button isDisabled={!raw} onClick={() => setRaw("")}>Clear / Effacer</Button>
+        <Button onClick={() => setRaw(null)}>Close / Fermer</Button>
+      </Inline>
+      {preview && meta ? (
+        <Stack space="space.100">
+          <Inline space="space.100">
+            <Lozenge appearance="inprogress">{meta.status}</Lozenge>
+            <Text>{meta.proposal_id} · {meta.created_at}</Text>
+          </Inline>
+          <Text>Feature / Objet · {meta.feature_id} · Base · {meta.base_version}</Text>
+          {preview.features.map(({ geometry, properties }, index) => (
+            <Text key={index}>
+              {index === 0 ? "Before / Avant" : "After / Après"} · {properties.name} ·
+              {" "}Lon {geometry.coordinates[0]}° · Lat {geometry.coordinates[1]}° · VHF {properties.vhf ?? "—"}
+            </Text>
+          ))}
+          <Text>
+            Shift / Déplacement · {meta.geometry_shift_m} m · Bearing / Relèvement ·{" "}
+            {meta.bearing_deg === null ? "—" : `${meta.bearing_deg}°`}
+          </Text>
+          <Text>Reason / Motif · {meta.justification}</Text>
+          <Text>Source · {meta.source_note}</Text>
+        </Stack>
+      ) : raw ? (
+        <SectionMessage appearance="warning" title="Invalid proposal / Proposition invalide">
+          <Text>Paste the complete GeoJSON export. Collez l’export GeoJSON complet.</Text>
+        </SectionMessage>
+      ) : null}
     </Stack>
   );
 };
