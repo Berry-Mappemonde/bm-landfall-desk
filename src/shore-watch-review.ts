@@ -11,6 +11,7 @@ type Result = WatchView | { status: "UNAVAILABLE"; reason: string };
 const unavailable = (reason: string): Result => ({ status: "UNAVAILABLE", reason });
 
 const COLOMBIA_MRGID = 8426;
+const PANAMA_MRGID = 8423;
 
 /** One observation beside one recorded leg. It never decides whether the notice applies to the voyage. */
 export function replayMeae(): Result {
@@ -19,7 +20,9 @@ export function replayMeae(): Result {
   const alert = page.items.find(item => item.link === selectedLink);
   if (!alert) return unavailable("Recorded notice missing.");
   const { leg, zones, source } = plan;
-  if (!zones.some(zone => zone.mrgid === COLOMBIA_MRGID)) return unavailable("The recorded leg does not cross Colombia's zone.");
+  const crosses = (mrgid: number) => zones.some(zone => zone.mrgid === mrgid);
+  if (!crosses(COLOMBIA_MRGID)) return unavailable("The recorded leg does not cross Colombia's zone.");
+  if (!crosses(PANAMA_MRGID)) return unavailable("The recorded leg does not cross Panama's zone.");
   const undecided = ["The lookout has not decided whether the notice applies.", "One observation cannot establish a change in the advice."];
   return {
     mode: "DATED_REPLAY",
@@ -34,9 +37,9 @@ export function replayMeae(): Result {
       `Plan and route · ${source.repository} · commit ${source.commit} · recorded ${plan.recordedAt}`,
       `Zones · ${source.zoneAttribution} · simplified geometry`,
     ],
-    baseline: `Official 2027 plan · leg ${leg.index} · ${leg.from} → ${leg.to} · planned ${leg.departIso.slice(0, 10)} to `
-      + `${leg.arriveIso.slice(0, 10)} (UTC) · ${leg.distanceNm} NM. ${source.dateNote} `
-      + `Zones crossed: ${zones.map(zone => `${zone.name} (MRGID ${zone.mrgid})`).join(", ")}.`,
+    baseline: `Official 2027 plan · ${leg.from} → ${leg.to} · planned ${leg.departIso.slice(0, 10)} to `
+      + `${leg.arriveIso.slice(0, 10)} (UTC) · ${leg.distanceNm.toLocaleString("en-US")} NM. ${source.dateNote} `
+      + `Crosses ${zones.length} maritime zones, including Colombia and Panama.`,
     options: [
       { id: "keep", stopover: "Keep the plan: Papeete", verdict: "BLOCKED", pricing: null,
         reasons: ["Entry at Papeete unverified.", ...undecided] },

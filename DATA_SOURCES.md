@@ -133,4 +133,23 @@ Recorded on 2026-12-22 from the official 2027 plan. Only leg index 8, Cayenne (G
 
 **Zones.** The plan file lists no zones for this leg. The 14 zones were computed by intersecting the route line with the polygons, and checked with a second point-in-polygon method. They are listed in the order the route enters them. The polygons are simplified, so positions close to a limit are approximate. Colombia is MRGID 8426 and Panama is MRGID 8423. Crossing a zone says nothing about whether a travel notice applies.
 
+| Order | Zone | MRGID |
+| --- | --- | --- |
+| 1 | French Exclusive Economic Zone (French Guiana) | 8462 |
+| 2 | Surinamese Exclusive Economic Zone | 8461 |
+| 3 | Guyanese Exclusive Economic Zone | 8460 |
+| 4 | Venezuelan Exclusive Economic Zone | 8433 |
+| 5 | Trinidadian and Tobagonian Exclusive Economic Zone | 8420 |
+| 6 | Dutch Exclusive Economic Zone (Bonaire) | 26520 |
+| 7 | Dutch Exclusive Economic Zone (Curaçao) | 26517 |
+| 8 | Dutch Exclusive Economic Zone (Aruba) | 26519 |
+| 9 | Colombian Exclusive Economic Zone | 8426 |
+| 10 | Panamanian Exclusive Economic Zone | 8423 |
+| 11 | Costa Rican Exclusive Economic Zone | 8424 |
+| 12 | Joint regime area: Costa Rica / Ecuador (Galapagos) | 48968 |
+| 13 | Ecuadorian Exclusive Economic Zone (Galapagos) | 8403 |
+| 14 | French Exclusive Economic Zone (French Polynesia) | 8440 |
+
+The panel shows only the number of zones and names Colombia and Panama.
+
 Attribution: "Flanders Marine Institute — Marine Regions, Maritime Boundaries v12 (CC-BY 4.0)", https://www.marineregions.org/.

@@ -89,6 +89,19 @@ afterEach(() => {
   delete process.env.SHORE_WATCH_CAPTAIN_ACCOUNT;
 });
 
+/** Replays the recorded leg with one zone taken out, then puts the zone back. */
+function replayWithout(mrgid: number) {
+  const { zones } = recordedLeg;
+  const at = zones.findIndex(zone => zone.mrgid === mrgid);
+  if (at < 0) throw new Error(`Zone ${mrgid} is not in the fixture.`);
+  const [zone] = zones.splice(at, 1);
+  try {
+    return replayMeae();
+  } finally {
+    zones.splice(at, 0, zone);
+  }
+}
+
 describe("replayMeae", () => {
   it("replays the dated Colombia snapshot with both candidates blocked and a pending decision", () => {
     const view = replayMeae();
@@ -105,18 +118,30 @@ describe("replayMeae", () => {
     expect("signal" in view && view.signal).toContain("Le risque d’attentat demeure très élevé.");
   });
 
-  it("uses official leg 8 with its recorded dates, distance, zones and sources", () => {
+  it("uses the official leg with its recorded dates, distance, zone count and sources", () => {
     const view = replayMeae();
     if (!("options" in view)) throw new Error("Expected a replay.");
-    expect(view.baseline).toContain("leg 8 · Cayenne (Guyane) → Papeete (Polynésie française)");
+    expect(view.baseline).toContain("Official 2027 plan · Cayenne (Guyane) → Papeete (Polynésie française)");
+    expect(view.baseline).not.toMatch(/leg \d/);
     expect(view.baseline).toContain("2027-08-30 to 2027-10-13");
-    expect(view.baseline).toContain("6467 NM");
+    expect(view.baseline).toContain("6,467 NM");
     expect(view.baseline).toContain("shifted by 365 days");
-    expect(view.baseline).toContain("Colombian Exclusive Economic Zone (MRGID 8426)");
-    expect(view.baseline).toContain("Panamanian Exclusive Economic Zone (MRGID 8423)");
+    expect(view.baseline).toContain("Crosses 14 maritime zones, including Colombia and Panama.");
+    expect(view.baseline).not.toContain("MRGID");
     expect(view.sources.join("\n")).toContain(recordedLeg.source.commit);
     expect(view.sources.join("\n")).toContain("Flanders Marine Institute — Marine Regions, Maritime Boundaries v12 (CC-BY 4.0)");
     expect(view.options.map(option => option.stopover)).toEqual(["Keep the plan: Papeete", "Stop at Balboa"]);
+  });
+
+  it("crosses Colombia's zone, and is unavailable without it", () => {
+    expect(recordedLeg.zones.map(zone => zone.mrgid)).toContain(8426);
+    expect(replayMeae()).toMatchObject({ mode: "DATED_REPLAY" });
+    expect(replayWithout(8426)).toEqual({ status: "UNAVAILABLE", reason: "The recorded leg does not cross Colombia's zone." });
+  });
+
+  it("names Panama only if the leg crosses it, and counts the zones in the fixture", () => {
+    expect(replayWithout(8423)).toEqual({ status: "UNAVAILABLE", reason: "The recorded leg does not cross Panama's zone." });
+    expect(replayWithout(8440)).toMatchObject({ baseline: expect.stringContaining("Crosses 13 maritime zones,") });
   });
 
   it("drops the old leg and the unrelated Pacific coast section", () => {
