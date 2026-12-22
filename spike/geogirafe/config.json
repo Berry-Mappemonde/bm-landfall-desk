@@ -1,0 +1,18 @@
+{
+  "general": { "locale": "en-US" },
+  "branding": { "appTitle": "Shore Watch spike · illustrative data", "prototypeBanner": true },
+  "languages": {
+    "translations": { "en": ["i18n/en.json"], "fr": ["i18n/fr.json"] },
+    "defaultLanguage": "en"
+  },
+  "themes": { "url": "themes.json", "defaultTheme": "Shore Watch spike", "showErrorsOnStart": true },
+  "basemaps": { "defaultBasemap": "", "OSM": false, "emptyBasemap": true },
+  "projections": { "EPSG:4326": "WGS84" },
+  "crs": [],
+  "map": {
+    "srid": "EPSG:4326",
+    "scales": [10000000, 5000000, 2500000, 1000000, 500000, 250000],
+    "startPosition": "-31,0.7",
+    "startZoom": "2"
+  }
+}
