@@ -43,6 +43,8 @@ export interface Packet {
 export interface WatchView {
   mode: "DATED_REPLAY" | "LIVE";
   signal: string;
+  /** Replay only. What the notice does and does not establish for this leg. */
+  notes?: string[];
   sources: string[];
   baseline: string;
   options: Option[];

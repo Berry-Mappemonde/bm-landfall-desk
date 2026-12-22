@@ -35,6 +35,7 @@ function fixture(overrides: {
   return {
     schemaVersion: 1,
     lookoutReviewedAt: overrides.lookoutReviewedAt ?? "2026-12-22T17:30:00Z",
+    // Illustrative leg for these synthetic inputs. Not in the official plan.
     baseline: {
       id: "leg-1",
       planVersion: "pacific-v1",

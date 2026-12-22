@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { replayMeae, reviewShoreWatch } from "../src/shore-watch-review";
 import type { ShoreWatchInput } from "../src/domain/shore-watch-live";
+import recordedLeg from "../src/data/leg-cayenne-papeete-2027.json";
 
 const { app, fetchShoreWatch } = vi.hoisted(() => ({
   app: { environmentType: "DEVELOPMENT", moduleKey: "landfall-desk-panel" },
@@ -31,6 +32,7 @@ function liveInput(): ShoreWatchInput {
   return {
     schemaVersion: 1,
     lookoutReviewedAt: "2026-12-22T17:30:00Z",
+    // Illustrative leg for these synthetic inputs. Not in the official plan.
     baseline: {
       id: "leg-1", planVersion: "pacific-v1", from: "Manta", to: "Buenaventura",
       zones: ["East Sector", "West Sector"],
@@ -101,6 +103,68 @@ describe("replayMeae", () => {
       ["divert", "BLOCKED", null],
     ]);
     expect("signal" in view && view.signal).toContain("Le risque d’attentat demeure très élevé.");
+  });
+
+  it("uses official leg 8 with its recorded dates, distance, zones and sources", () => {
+    const view = replayMeae();
+    if (!("options" in view)) throw new Error("Expected a replay.");
+    expect(view.baseline).toContain("leg 8 · Cayenne (Guyane) → Papeete (Polynésie française)");
+    expect(view.baseline).toContain("2027-08-30 to 2027-10-13");
+    expect(view.baseline).toContain("6467 NM");
+    expect(view.baseline).toContain("shifted by 365 days");
+    expect(view.baseline).toContain("Colombian Exclusive Economic Zone (MRGID 8426)");
+    expect(view.baseline).toContain("Panamanian Exclusive Economic Zone (MRGID 8423)");
+    expect(view.sources.join("\n")).toContain(recordedLeg.source.commit);
+    expect(view.sources.join("\n")).toContain("Flanders Marine Institute — Marine Regions, Maritime Boundaries v12 (CC-BY 4.0)");
+    expect(view.options.map(option => option.stopover)).toEqual(["Keep the plan: Papeete", "Stop at Balboa"]);
+  });
+
+  it("drops the old leg and the unrelated Pacific coast section", () => {
+    expect(JSON.stringify(replayMeae())).not.toMatch(/Manta|Buenaventura|Côte pacifique|conseils-aux-voyageurs-securite/i);
+  });
+
+  it("leaves the notice's relevance to the lookout and asks for a new check before departure", () => {
+    const view = replayMeae();
+    const notes = "notes" in view ? view.notes?.join(" ") : "";
+    expect(notes).toContain("about security in Colombia");
+    expect(notes).toContain("only crosses Colombia's maritime zone");
+    expect(notes).toContain("does not prove that the notice applies. The lookout must decide.");
+    expect(notes).toContain("dated December 2026 and the leg runs from August to October 2027. Check it again before departure.");
+  });
+
+  it("gives no Balboa estimate or entry status", () => {
+    const view = replayMeae();
+    const balboa = "options" in view ? view.options[1] : undefined;
+    expect(balboa).toMatchObject({ id: "divert", verdict: "BLOCKED", pricing: null });
+    expect(balboa?.reasons.join(" ")).toContain("Entry at Balboa unverified.");
+    expect(balboa?.reasons.join(" ")).toContain("No distance, ETA or route to Balboa has been estimated.");
+    expect(balboa?.reasons.join(" ")).not.toMatch(/\d/);
+  });
+});
+
+describe("recorded leg", () => {
+  it("is consistent with its own route points and pins its source", () => {
+    const { label, source, leg, route, zones } = recordedLeg;
+    expect(label).toBe("recorded");
+    expect(source.commit).toBe("75ba7d45331bdb2b21bb80714719e1aab78fe631");
+    expect(leg).toEqual({
+      index: 8, from: "Cayenne (Guyane)", to: "Papeete (Polynésie française)",
+      departIso: "2027-08-30T03:57:30Z", arriveIso: "2027-10-13T19:07:28Z", distanceNm: 6467,
+    });
+    expect(route).toHaveLength(192);
+    expect(route[0]).toEqual([-52.3533, 4.9333]);
+    expect(route[191]).toEqual([-149.5685, -17.511600000000005]);
+    const rad = Math.PI / 180;
+    const total = route.slice(1).reduce((sum, [lon, lat], i) => {
+      const [lon0, lat0] = route[i];
+      const h = Math.sin((lat - lat0) * rad / 2) ** 2
+        + Math.cos(lat0 * rad) * Math.cos(lat * rad) * Math.sin((lon - lon0) * rad / 2) ** 2;
+      return sum + 2 * 6371.0088 * Math.asin(Math.sqrt(h)) / 1.852;
+    }, 0);
+    expect(Math.round(total)).toBe(leg.distanceNm);
+    expect(zones.map(zone => zone.mrgid)).toEqual([
+      8462, 8461, 8460, 8433, 8420, 26520, 26517, 26519, 8426, 8423, 8424, 48968, 8403, 8440,
+    ]);
   });
 });
 

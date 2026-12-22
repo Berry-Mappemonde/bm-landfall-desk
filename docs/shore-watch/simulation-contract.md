@@ -1,6 +1,6 @@
 # Shore Watch prototype · diversion estimates
 
-On 22 December 2026 the review considered **Balboa** as an alternative to a planned stop at **Buenaventura**. This is a scenario only. No simulation ran. The existing recompute handler can change a voyage draft and cannot accept a new destination with an edited route. Distance, ETA range, entry verification and readiness remain unproven.
+The dated replay compares keeping the official 2027 leg from **Cayenne to Papeete** (leg index 8) with a stop at **Balboa**. The Balboa stop is a scenario only. No simulation ran. The existing recompute handler can change a voyage draft and cannot accept a new destination with an edited route. For Balboa, distance, ETA range, entry verification and readiness remain unproven.
 
 ## Public HTTP checks
 
