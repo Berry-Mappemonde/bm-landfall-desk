@@ -345,11 +345,11 @@ describe("manifest webtrigger module", () => {
         "jira:issuePanel": Array<{ key: string; resource: string }>;
       };
     };
-    expect(manifest.modules.webtrigger).toHaveLength(1);
-    const trigger = manifest.modules.webtrigger[0];
-    expect(trigger.response?.type).toBe("dynamic");
-    expect(trigger.response?.outputs).toBeUndefined();
-    const fn = manifest.modules.function.find((entry) => entry.key === trigger.function);
+    const trigger = manifest.modules.webtrigger.find((entry) => entry.key === "landfall-desk-webhook");
+    expect(trigger).toBeDefined();
+    expect(trigger?.response?.type).toBe("dynamic");
+    expect(trigger?.response?.outputs).toBeUndefined();
+    const fn = manifest.modules.function.find((entry) => entry.key === trigger?.function);
     expect(fn?.handler).toBe("webtrigger.handler");
     expect(manifest.modules["jira:issuePanel"][0]).toMatchObject({
       key: "landfall-desk-panel",

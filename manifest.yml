@@ -127,6 +127,8 @@ modules:
       handler: seed.run
     - key: landfall-webtrigger-fn
       handler: webtrigger.handler
+    - key: public-report-form-fn
+      handler: report-form-webtrigger.handler
   # Dynamic web trigger: Forge returns the handler statusCode, headers and
   # body, including the Landfall Desk verdict JSON. Incoming calls are
   # authenticated in the handler with LANDFALL_WEBHOOK_SECRET. Web triggers
@@ -137,6 +139,13 @@ modules:
   webtrigger:
     - key: landfall-desk-webhook
       function: landfall-webtrigger-fn
+      urlFormat: v2
+      response:
+        type: dynamic
+    # Public bilingual report form. Creates BMLT tickets as the app with the
+    # already-granted write:jira-work and storage:app scopes. No new scopes.
+    - key: public-report-form
+      function: public-report-form-fn
       urlFormat: v2
       response:
         type: dynamic
