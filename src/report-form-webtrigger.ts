@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import api, { assumeTrustedRoute } from "@forge/api";
 import { kvs } from "@forge/kvs";
 import {
@@ -22,6 +22,8 @@ import {
  * Public Forge web trigger that serves a compact FR/EN report form and
  * creates BMLT Jira tickets as the app. Incoming calls are unauthenticated.
  * Uses only the already-granted write:jira-work and storage:app scopes.
+ * Anti-spam: HMAC-SHA256 signed links, Cloudflare Turnstile, honeypot,
+ * KVS rate limit, and attachment magic-byte checks.
  *
  * Manifest: function public-report-form-fn, handler report-form-webtrigger.handler,
  * webtrigger key public-report-form, urlFormat v2, response type dynamic.
@@ -37,9 +39,14 @@ export const REPORT_FORM_MAX_BODY_BYTES = Math.floor(3.5 * 1024 * 1024);
 export const REPORT_ATTACHMENT_MAX_BYTES = 2 * 1024 * 1024;
 export const REPORT_RATE_LIMIT_MAX = 5;
 export const REPORT_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
+export const REPORT_FORM_HMAC_SECRET_ENV = "REPORT_FORM_HMAC_SECRET";
+export const TURNSTILE_SITE_KEY_ENV = "TURNSTILE_SITE_KEY";
+export const TURNSTILE_SECRET_KEY_ENV = "TURNSTILE_SECRET_KEY";
+export const TURNSTILE_SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+export const TURNSTILE_VERIFY_TIMEOUT_MS = 5_000;
 
 export const REPORT_FORM_CSP =
-  "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'self'; form-action 'self'; frame-ancestors 'self' https://blueintelligence.online https://app.blueintelligence.online";
+  "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; img-src data:; connect-src 'self' https://challenges.cloudflare.com; form-action 'self'; frame-ancestors 'self' https://blueintelligence.online https://app.blueintelligence.online";
 
 const ALLOWED_ATTACHMENT_TYPES = new Set([
   "image/png",
@@ -92,6 +99,34 @@ export interface ReportFormDeps {
   projectKey?: () => string;
   issueTypeId?: () => string;
   uploadAttachment?: (issueKey: string, file: AttachmentUpload) => Promise<{ ok: boolean; status: number }>;
+  hmacSecret?: () => string | undefined;
+  turnstileSiteKey?: () => string | undefined;
+  turnstileSecretKey?: () => string | undefined;
+  verifyTurnstile?: (input: TurnstileVerifyInput) => Promise<boolean>;
+  fetchImpl?: typeof fetch;
+  turnstileTimeoutMs?: number;
+}
+
+export interface ReportFormLinkClaims {
+  secret: string;
+  exp: number;
+  lang?: string;
+  reportType?: string;
+  tab?: string;
+}
+
+export interface SignedReportFormLink {
+  sig: string;
+  exp: number;
+  lang: ReportLang;
+  reportType: string;
+  tab: string;
+}
+
+export interface TurnstileVerifyInput {
+  secret: string;
+  response: string;
+  remoteip?: string;
 }
 
 interface ParsedAttachment {
@@ -148,11 +183,16 @@ async function run(event: ReportFormEvent, deps: ReportFormDeps): Promise<Report
   }
 
   if (method === "GET") {
-    return htmlResult(event);
+    return htmlResult(event, deps);
   }
 
   if (method !== "POST") {
     return jsonResult(405, { ok: false, error: "GET the form or POST a JSON report." });
+  }
+
+  const config = readAntiSpamConfig(deps);
+  if (!config.ok) {
+    return jsonResult(config.status, { ok: false, error: config.error });
   }
 
   const rawBody = decodeBody(event);
@@ -165,6 +205,11 @@ async function run(event: ReportFormEvent, deps: ReportFormDeps): Promise<Report
     return jsonResult(400, { ok: false, error: parsed.error });
   }
 
+  const signature = verifyPostedSignature(parsed.value, config.hmacSecret, deps);
+  if (!signature.ok) {
+    return jsonResult(403, { ok: false, error: signature.error });
+  }
+
   if (isHoneypotFilled(parsed.value.company)) {
     return jsonResult(200, { ok: true, issueKey: null, accepted: true });
   }
@@ -172,6 +217,28 @@ async function run(event: ReportFormEvent, deps: ReportFormDeps): Promise<Report
   const validated = validateReport(parsed.value);
   if (!validated.ok) {
     return jsonResult(400, { ok: false, error: validated.error });
+  }
+
+  const turnstileToken = turnstileTokenOf(parsed.value);
+  if (turnstileToken === "") {
+    return jsonResult(403, {
+      ok: false,
+      error: bilingual("Turnstile verification is required.", "La vérification Turnstile est obligatoire."),
+    });
+  }
+  const turnstileOk = await verifyTurnstileToken(
+    {
+      secret: config.turnstileSecret,
+      response: turnstileToken,
+      remoteip: callerIp(event.headers),
+    },
+    deps,
+  );
+  if (!turnstileOk) {
+    return jsonResult(403, {
+      ok: false,
+      error: bilingual("Turnstile verification failed.", "La vérification Turnstile a échoué."),
+    });
   }
 
   const ip = callerIp(event.headers);
@@ -242,13 +309,34 @@ async function run(event: ReportFormEvent, deps: ReportFormDeps): Promise<Report
   return jsonResult(201, { ok: true, issueKey });
 }
 
-function htmlResult(event: ReportFormEvent): ReportFormResult {
+function htmlResult(event: ReportFormEvent, deps: ReportFormDeps): ReportFormResult {
   const query = flattenQuery(event.queryParameters);
   const lang = parseLang(query.lang);
+  const config = readAntiSpamConfig(deps);
+  if (!config.ok) {
+    return htmlError(config.status, lang, config.htmlEn, config.htmlFr);
+  }
   const reportTypeRaw = query.customfield_10049 ?? query.reportType;
   const tabRaw = query.customfield_10050 ?? query.tab;
   const reportTypeId = resolveReportTypeId(reportTypeRaw, DEFAULT_REPORT_TYPE_ID) ?? DEFAULT_REPORT_TYPE_ID;
   const tabId = resolveTabId(tabRaw) ?? "";
+  const verified = verifyReportFormSignature({
+    secret: config.hmacSecret,
+    sig: query.sig ?? "",
+    exp: query.exp ?? "",
+    lang,
+    reportType: reportTypeId,
+    tab: tabId,
+    now: deps.now?.() ?? new Date(),
+  });
+  if (!verified.ok) {
+    return htmlError(
+      403,
+      lang,
+      "This report link is missing, invalid, or expired.",
+      "Ce lien de signalement est absent, invalide ou expiré.",
+    );
+  }
   const html = renderReportFormHtml({
     lang,
     email: clip(query.email ?? "", 254),
@@ -257,6 +345,18 @@ function htmlResult(event: ReportFormEvent): ReportFormResult {
     reportTypeId,
     tabId,
     query,
+    signature: {
+      sig: verified.sig,
+      exp: String(verified.exp),
+      boundLang: lang,
+      boundReportType: reportTypeId,
+      boundTab: tabId,
+    },
+    turnstileSiteKey: config.turnstileSiteKey,
+    langHrefs: {
+      fr: signedToggleHref(query, "fr", config.hmacSecret, verified.exp, reportTypeId, tabId),
+      en: signedToggleHref(query, "en", config.hmacSecret, verified.exp, reportTypeId, tabId),
+    },
   });
   return {
     statusCode: 200,
@@ -266,6 +366,262 @@ function htmlResult(event: ReportFormEvent): ReportFormResult {
     },
     body: html,
   };
+}
+
+/**
+ * Canonical HMAC-SHA256 payload for a public report-form link.
+ *
+ * Bound fields, in this order, separated by a newline:
+ *   v1
+ *   {exp}         Unix seconds
+ *   {lang}        "en" or "fr" after parseLang
+ *   {reportType}  resolved report type id (default 10024)
+ *   {tab}         resolved tab id, or an empty string when none
+ *
+ * The signature is the lowercase hex HMAC-SHA256 of this UTF-8 payload.
+ * GET verifies query lang, report type and tab after the same resolution.
+ * POST verifies the hidden boundLang, boundReportType and boundTab fields,
+ * so changing the visible selects does not invalidate the signature.
+ * Language toggle links are re-signed for the new lang after the current
+ * GET signature verifies, keeping the same exp, report type and tab.
+ */
+export function reportFormCanonicalPayload(claims: {
+  exp: number;
+  lang: string;
+  reportType: string;
+  tab: string;
+}): string {
+  return `v1\n${claims.exp}\n${claims.lang}\n${claims.reportType}\n${claims.tab}`;
+}
+
+export function signReportFormLink(claims: ReportFormLinkClaims): SignedReportFormLink {
+  const lang = parseLang(claims.lang);
+  const reportType = resolveReportTypeId(claims.reportType, DEFAULT_REPORT_TYPE_ID) ?? DEFAULT_REPORT_TYPE_ID;
+  const tab = resolveTabId(claims.tab) ?? "";
+  const exp = claims.exp;
+  const payload = reportFormCanonicalPayload({ exp, lang, reportType, tab });
+  const sig = createHmac("sha256", claims.secret).update(payload, "utf8").digest("hex");
+  return { sig, exp, lang, reportType, tab };
+}
+
+export function verifyReportFormSignature(input: {
+  secret: string;
+  sig: string;
+  exp: string | number;
+  lang?: string;
+  reportType?: string;
+  tab?: string;
+  now?: Date;
+}):
+  | { ok: true; sig: string; exp: number }
+  | { ok: false; reason: "missing" | "malformed" | "expired" | "invalid" } {
+  const sig = typeof input.sig === "string" ? input.sig.trim() : "";
+  const expRaw = typeof input.exp === "number" ? String(input.exp) : typeof input.exp === "string" ? input.exp.trim() : "";
+  if (sig === "" || expRaw === "") {
+    return { ok: false, reason: "missing" };
+  }
+  if (!/^[0-9]+$/.test(expRaw) || !/^[0-9a-fA-F]{64}$/.test(sig)) {
+    return { ok: false, reason: "malformed" };
+  }
+  const exp = Number(expRaw);
+  if (!Number.isSafeInteger(exp)) {
+    return { ok: false, reason: "malformed" };
+  }
+  const nowSeconds = Math.floor((input.now ?? new Date()).getTime() / 1000);
+  if (nowSeconds >= exp) {
+    return { ok: false, reason: "expired" };
+  }
+  const expected = signReportFormLink({
+    secret: input.secret,
+    exp,
+    lang: input.lang,
+    reportType: input.reportType,
+    tab: input.tab,
+  });
+  const provided = Buffer.from(sig.toLowerCase(), "utf8");
+  const wanted = Buffer.from(expected.sig, "utf8");
+  if (provided.length !== wanted.length || !timingSafeEqual(provided, wanted)) {
+    return { ok: false, reason: "invalid" };
+  }
+  return { ok: true, sig: expected.sig, exp };
+}
+
+function readEnvValue(dep: (() => string | undefined) | undefined, envName: string): string | undefined {
+  const raw = dep ? dep() : process.env[envName];
+  return typeof raw === "string" && raw.trim() !== "" ? raw.trim() : undefined;
+}
+
+function readAntiSpamConfig(deps: ReportFormDeps):
+  | {
+      ok: true;
+      hmacSecret: string;
+      turnstileSiteKey: string;
+      turnstileSecret: string;
+    }
+  | { ok: false; status: 503; error: string; htmlEn: string; htmlFr: string } {
+  const hmacSecret = readEnvValue(deps.hmacSecret, REPORT_FORM_HMAC_SECRET_ENV);
+  if (!hmacSecret) {
+    return {
+      ok: false,
+      status: 503,
+      error: bilingual(
+        "The report form is not configured.",
+        "Le formulaire de signalement n'est pas configuré.",
+      ),
+      htmlEn: "The report form is not configured.",
+      htmlFr: "Le formulaire de signalement n'est pas configuré.",
+    };
+  }
+  const turnstileSiteKey = readEnvValue(deps.turnstileSiteKey, TURNSTILE_SITE_KEY_ENV);
+  const turnstileSecret = readEnvValue(deps.turnstileSecretKey, TURNSTILE_SECRET_KEY_ENV);
+  if (!turnstileSiteKey || !turnstileSecret) {
+    return {
+      ok: false,
+      status: 503,
+      error: bilingual(
+        "The report form is not configured.",
+        "Le formulaire de signalement n'est pas configuré.",
+      ),
+      htmlEn: "The report form is not configured.",
+      htmlFr: "Le formulaire de signalement n'est pas configuré.",
+    };
+  }
+  return { ok: true, hmacSecret, turnstileSiteKey, turnstileSecret };
+}
+
+function bilingual(en: string, fr: string): string {
+  return `${en} / ${fr}`;
+}
+
+function verifyPostedSignature(
+  payload: Record<string, unknown>,
+  secret: string,
+  deps: ReportFormDeps,
+): { ok: true } | { ok: false; error: string } {
+  const verified = verifyReportFormSignature({
+    secret,
+    sig: stringField(payload.sig),
+    exp: stringField(payload.exp),
+    lang: stringField(payload.boundLang),
+    reportType: stringField(payload.boundReportType),
+    tab: stringField(payload.boundTab),
+    now: deps.now?.() ?? new Date(),
+  });
+  if (!verified.ok) {
+    return {
+      ok: false,
+      error: bilingual(
+        "This report link is missing, invalid, or expired.",
+        "Ce lien de signalement est absent, invalide ou expiré.",
+      ),
+    };
+  }
+  return { ok: true };
+}
+
+function stringField(value: unknown): string {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return String(value);
+  }
+  return "";
+}
+
+function turnstileTokenOf(payload: Record<string, unknown>): string {
+  return stringField(payload["cf-turnstile-response"]).trim();
+}
+
+async function verifyTurnstileToken(input: TurnstileVerifyInput, deps: ReportFormDeps): Promise<boolean> {
+  if (deps.verifyTurnstile) {
+    try {
+      return (await deps.verifyTurnstile(input)) === true;
+    } catch {
+      return false;
+    }
+  }
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const controller = new AbortController();
+  const timeoutMs = deps.turnstileTimeoutMs ?? TURNSTILE_VERIFY_TIMEOUT_MS;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const body = new URLSearchParams();
+    body.set("secret", input.secret);
+    body.set("response", input.response);
+    if (input.remoteip && input.remoteip !== "unknown") {
+      body.set("remoteip", input.remoteip);
+    }
+    const response = await fetchImpl(TURNSTILE_SITEVERIFY_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: body.toString(),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      return false;
+    }
+    const json: unknown = await response.json();
+    return Boolean(json && typeof json === "object" && (json as { success?: unknown }).success === true);
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function signedToggleHref(
+  query: Record<string, string>,
+  lang: ReportLang,
+  secret: string,
+  exp: number,
+  reportType: string,
+  tab: string,
+): string {
+  const signed = signReportFormLink({ secret, exp, lang, reportType, tab });
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (key === "lang" || key === "sig" || key === "exp" || value === "") {
+      continue;
+    }
+    params.set(key, value);
+  }
+  params.set("lang", lang);
+  params.set("sig", signed.sig);
+  params.set("exp", String(signed.exp));
+  return `?${params.toString()}`;
+}
+
+function htmlError(statusCode: number, _lang: ReportLang, en: string, fr: string): ReportFormResult {
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Report form</title>
+</head>
+<body>
+<p>${escapeForHtml(en)}</p>
+<p>${escapeForHtml(fr)}</p>
+</body>
+</html>`;
+  return {
+    statusCode,
+    headers: {
+      ...securityHeaders(),
+      "Content-Type": ["text/html; charset=utf-8"],
+    },
+    body: html,
+  };
+}
+
+function escapeForHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function flattenQuery(

@@ -1,9 +1,19 @@
 /**
  * Self-contained bilingual HTML for the public BMLT report form.
- * No Forge imports and no network calls: the page is inlined CSS and vanilla JS.
+ * No Forge imports. CSS and form logic are inlined. When a Turnstile site
+ * key is configured, the page loads the Cloudflare widget script from
+ * https://challenges.cloudflare.com/turnstile/v0/api.js.
  */
 
 export type ReportLang = "en" | "fr";
+
+export interface ReportFormSignatureFields {
+  sig: string;
+  exp: string;
+  boundLang: string;
+  boundReportType: string;
+  boundTab: string;
+}
 
 export interface ReportFormPrefill {
   lang: ReportLang;
@@ -13,6 +23,9 @@ export interface ReportFormPrefill {
   reportTypeId: string;
   tabId: string;
   query: Record<string, string>;
+  signature?: ReportFormSignatureFields;
+  turnstileSiteKey?: string;
+  langHrefs?: { fr: string; en: string };
 }
 
 export interface ReportTypeOption {
@@ -71,6 +84,7 @@ const COPY = {
     tooBig: "The attachment must be 2 MB or smaller.",
     badType: "Attachment must be PNG, JPEG, WebP, GIF, PDF or plain text.",
     failed: "The report could not be sent.",
+    turnstile: "Please complete the anti-spam check.",
     rate: "Too many reports. Please wait a few minutes.",
     thanks: "Thank you. Ticket",
     another: "Submit another report",
@@ -96,6 +110,7 @@ const COPY = {
     tooBig: "La pièce jointe doit faire 2 Mo au maximum.",
     badType: "Pièce jointe : PNG, JPEG, WebP, GIF, PDF ou texte brut.",
     failed: "Le signalement n'a pas pu être envoyé.",
+    turnstile: "Veuillez terminer la vérification anti-spam.",
     rate: "Trop de signalements. Réessayez dans quelques minutes.",
     thanks: "Merci. Ticket",
     another: "Envoyer un autre signalement",
@@ -187,8 +202,23 @@ export function renderReportFormHtml(prefill: ReportFormPrefill): string {
   const t = COPY[lang];
   const reportTypeId = prefill.reportTypeId || DEFAULT_REPORT_TYPE_ID;
   const htmlLang = lang === "fr" ? "fr" : "en";
-  const frHref = escapeHtml(toggleHref(prefill.query, "fr"));
-  const enHref = escapeHtml(toggleHref(prefill.query, "en"));
+  const frHref = escapeHtml(prefill.langHrefs?.fr ?? toggleHref(prefill.query, "fr"));
+  const enHref = escapeHtml(prefill.langHrefs?.en ?? toggleHref(prefill.query, "en"));
+  const signature = prefill.signature;
+  const hiddenSignature = signature
+    ? `<input type="hidden" name="sig" value="${escapeHtml(signature.sig)}">
+    <input type="hidden" name="exp" value="${escapeHtml(signature.exp)}">
+    <input type="hidden" name="boundLang" value="${escapeHtml(signature.boundLang)}">
+    <input type="hidden" name="boundReportType" value="${escapeHtml(signature.boundReportType)}">
+    <input type="hidden" name="boundTab" value="${escapeHtml(signature.boundTab)}">`
+    : "";
+  const siteKey = typeof prefill.turnstileSiteKey === "string" ? prefill.turnstileSiteKey.trim() : "";
+  const turnstileScript = siteKey
+    ? `<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>`
+    : "";
+  const turnstileWidget = siteKey
+    ? `<div class="turnstile"><div class="cf-turnstile" data-sitekey="${escapeHtml(siteKey)}"></div></div>`
+    : "";
   const i18nJson = JSON.stringify({
     sending: t.sending,
     send: t.send,
@@ -196,6 +226,7 @@ export function renderReportFormHtml(prefill: ReportFormPrefill): string {
     tooBig: t.tooBig,
     badType: t.badType,
     failed: t.failed,
+    turnstile: t.turnstile,
     rate: t.rate,
     thanks: t.thanks,
     another: t.another,
@@ -209,6 +240,7 @@ export function renderReportFormHtml(prefill: ReportFormPrefill): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(t.title)}</title>
+${turnstileScript}
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;width:100%;height:100%;background:#fff;color:#0f172a;font:13px/1.35 system-ui,-apple-system,sans-serif}
@@ -220,7 +252,7 @@ header p{margin:0;font-size:11px;opacity:.85}
 .lang a[aria-current="true"]{background:#fff;color:#073B75}
 .wrap{flex:1;min-height:0;width:100%;display:flex;flex-direction:column;padding:0;margin:0}
 .card{flex:1;min-height:0;width:100%;display:flex;flex-direction:column;background:#fff;border-radius:0;padding:12px 16px 10px;box-shadow:none}
-.grid{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:minmax(0,1fr) auto;gap:8px 20px}
+.grid{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:minmax(0,1fr) auto auto;gap:8px 20px}
 .col{min-width:0;min-height:0;display:flex;flex-direction:column}
 .col-main .grow{flex:1;min-height:0;display:flex;flex-direction:column}
 .field{margin:0 0 8px}
@@ -229,6 +261,8 @@ input,select,textarea{width:100%;max-width:100%;border:1px solid #cbd5e1;border-
 input[type=file]{padding:4px 6px;background:#f8fafc}
 textarea{flex:1;min-height:168px;max-height:none;resize:none}
 .hint{margin:2px 0 0;color:#64748b;font-size:11px}
+.turnstile{grid-column:1/-1;min-height:0;max-width:100%;overflow:hidden}
+.cf-turnstile{max-width:100%}
 .footer{grid-column:1/-1;display:flex;gap:10px;align-items:center;justify-content:space-between;border-top:1px solid #e2e8f0;padding-top:8px;margin-top:auto}
 .privacy{margin:0;color:#475569;font-size:11px;max-width:70%}
 button{background:#073B75;color:#fff;border:0;border-radius:4px;padding:7px 14px;font:inherit;font-weight:650;cursor:pointer}
@@ -248,6 +282,8 @@ button[disabled]{opacity:.6;cursor:wait}
   html,body{height:auto;overflow-x:hidden}
   .page{min-height:0;height:auto}
   .wrap,.card,.grid,.col,.col-main .grow{flex:none;min-height:0;height:auto}
+  .card{padding:10px 12px 4px}
+  .msg{margin:4px 0 0}
   .grid{grid-template-columns:1fr;grid-template-rows:auto}
   header{height:auto;max-height:none;min-height:52px;flex:0 0 auto;flex-wrap:wrap;gap:6px;padding:8px 12px}
   input,select,textarea,button{font-size:16px;min-height:40px}
@@ -279,6 +315,7 @@ button[disabled]{opacity:.6;cursor:wait}
       <label for="company">Company</label>
       <input id="company" name="company" type="text" tabindex="-1" autocomplete="off" aria-hidden="true">
     </div>
+    ${hiddenSignature}
     <div class="grid">
       <div class="col">
         <div class="field">
@@ -309,6 +346,7 @@ button[disabled]{opacity:.6;cursor:wait}
           <textarea id="description" name="description" maxlength="4000">${escapeHtml(prefill.description)}</textarea>
         </div>
       </div>
+      ${turnstileWidget}
       <div class="footer">
         <p class="privacy">${escapeHtml(t.privacy)}</p>
         <button type="submit" id="send">${escapeHtml(t.send)}</button>
@@ -359,6 +397,12 @@ button[disabled]{opacity:.6;cursor:wait}
       if(file.size>MAX){ show(I18N.tooBig,"err"); return; }
       if(!ALLOWED[file.type]){ show(I18N.badType,"err"); return; }
     }
+    var turnstileEl=form.querySelector('[name="cf-turnstile-response"]');
+    var turnstileToken=turnstileEl ? String(turnstileEl.value||"") : "";
+    if(!turnstileToken){
+      show(I18N.turnstile,"err");
+      return;
+    }
     send.disabled=true;
     send.textContent=I18N.sending;
     show("","");
@@ -369,7 +413,13 @@ button[disabled]{opacity:.6;cursor:wait}
       reportType:form.reportType.value,
       tab:form.tab.value,
       lang:I18N.lang,
-      company:form.company.value
+      company:form.company.value,
+      sig:form.sig ? String(form.sig.value||"") : "",
+      exp:form.exp ? String(form.exp.value||"") : "",
+      boundLang:form.boundLang ? String(form.boundLang.value||"") : "",
+      boundReportType:form.boundReportType ? String(form.boundReportType.value||"") : "",
+      boundTab:form.boundTab ? String(form.boundTab.value||"") : "",
+      "cf-turnstile-response":turnstileToken
     };
     var ready=file?readFile(file).then(function(base64){
       payload.attachment={ filename:file.name, contentType:file.type, base64:base64 };

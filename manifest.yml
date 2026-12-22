@@ -188,6 +188,9 @@ permissions:
         - address: https://marine-api.open-meteo.com
         - address: https://api.blueintelligence.online
         - address: https://blueintelligence.online
+        # Cloudflare Turnstile siteverify for the public report form.
+        # This egress needs a Forge major version upgrade and admin re-consent.
+        - address: https://challenges.cloudflare.com
 
 app:
   rovo:

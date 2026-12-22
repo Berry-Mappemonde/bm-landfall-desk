@@ -7,12 +7,28 @@ import {
   DEFAULT_REPORT_PROJECT_KEY,
   REPORT_FORM_CSP,
   REPORT_FORM_MAX_BODY_BYTES,
+  TURNSTILE_SITEVERIFY_URL,
   handler,
   handleReportForm,
   rateLimitKey,
+  signReportFormLink,
+  verifyReportFormSignature,
   type RateLimitRecord,
+  type TurnstileVerifyInput,
 } from "../src/report-form-webtrigger";
+import {
+  DEFAULT_REPORT_TYPE_ID,
+  parseLang,
+  renderReportFormHtml,
+  resolveReportTypeId,
+  resolveTabId,
+} from "../src/report-form-html";
 import { fakeJira } from "./fake-jira";
+
+const TEST_HMAC_SECRET = "test-report-form-hmac-secret";
+const TEST_TURNSTILE_SITE_KEY = "test-turnstile-site-key";
+const TEST_TURNSTILE_SECRET_KEY = "test-turnstile-secret-key";
+const TEST_TURNSTILE_TOKEN = "ok-turnstile-token";
 
 const kvStore = new Map<string, RateLimitRecord>();
 let appClient: ReturnType<typeof fakeJira>;
@@ -99,8 +115,28 @@ function parseBody(response: { body: string }): Record<string, unknown> {
   return JSON.parse(response.body) as Record<string, unknown>;
 }
 
-function validReport(overrides: Record<string, unknown> = {}) {
+function formSecrets(overrides: Record<string, unknown> = {}) {
   return {
+    hmacSecret: () => TEST_HMAC_SECRET,
+    turnstileSiteKey: () => TEST_TURNSTILE_SITE_KEY,
+    turnstileSecretKey: () => TEST_TURNSTILE_SECRET_KEY,
+    verifyTurnstile: async (input: TurnstileVerifyInput) => input.response === TEST_TURNSTILE_TOKEN,
+    ...overrides,
+  };
+}
+
+function signedGetQuery(query: Record<string, string> = {}, secret = TEST_HMAC_SECRET): Record<string, string> {
+  const lang = parseLang(query.lang);
+  const reportType =
+    resolveReportTypeId(query.customfield_10049 ?? query.reportType, DEFAULT_REPORT_TYPE_ID) ?? DEFAULT_REPORT_TYPE_ID;
+  const tab = resolveTabId(query.customfield_10050 ?? query.tab) ?? "";
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const signed = signReportFormLink({ secret, exp, lang, reportType, tab });
+  return { ...query, lang, sig: signed.sig, exp: String(signed.exp) };
+}
+
+function validReport(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const base: Record<string, unknown> = {
     email: "Sailor@Example.COM",
     summary: "Missing marina phone",
     description: "The marina card has no VHF channel.",
@@ -109,6 +145,34 @@ function validReport(overrides: Record<string, unknown> = {}) {
     lang: "en",
     company: "",
     ...overrides,
+  };
+  if (overrides.sig !== undefined || overrides.exp !== undefined) {
+    return {
+      ...base,
+      "cf-turnstile-response": overrides["cf-turnstile-response"] ?? TEST_TURNSTILE_TOKEN,
+    };
+  }
+  const boundLang = typeof base.boundLang === "string" ? base.boundLang : String(base.lang ?? "en");
+  const boundReportType =
+    typeof base.boundReportType === "string" ? base.boundReportType : String(base.reportType ?? "10024");
+  const boundTab = typeof base.boundTab === "string" ? base.boundTab : String(base.tab ?? "");
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const signed = signReportFormLink({
+    secret: TEST_HMAC_SECRET,
+    exp,
+    lang: boundLang,
+    reportType: boundReportType,
+    tab: boundTab,
+  });
+  return {
+    ...base,
+    boundLang: signed.lang,
+    boundReportType: signed.reportType,
+    boundTab: signed.tab,
+    sig: signed.sig,
+    exp: String(signed.exp),
+    "cf-turnstile-response":
+      overrides["cf-turnstile-response"] === undefined ? TEST_TURNSTILE_TOKEN : overrides["cf-turnstile-response"],
   };
 }
 
@@ -127,7 +191,7 @@ describe("public report form web trigger", () => {
   });
 
   it("returns the English form by default with security headers and a compact 2-column layout", async () => {
-    const response = await handler(event({ method: "GET" }));
+    const response = await handleReportForm(event({ method: "GET", query: signedGetQuery() }), formSecrets());
     expect(response.statusCode).toBe(200);
     expect(response.headers["Content-Type"]).toEqual(["text/html; charset=utf-8"]);
     expect(response.headers["X-Content-Type-Options"]).toEqual(["nosniff"]);
@@ -158,11 +222,23 @@ describe("public report form web trigger", () => {
     expect(response.body).toContain("contact@berrymappemonde.org");
     expect(response.body).toContain('value="10024" selected');
     expect(response.body).not.toMatch(/https?:\/\/cdn\.|googleapis|unpkg|jsdelivr/i);
+    expect(response.body).toContain('name="sig"');
+    expect(response.body).toContain('name="exp"');
+    expect(response.body).toContain('name="boundLang"');
+    expect(response.body).toContain('name="boundReportType"');
+    expect(response.body).toContain('name="boundTab"');
+    expect(response.body).toContain("https://challenges.cloudflare.com/turnstile/v0/api.js");
+    expect(response.body).toContain('class="cf-turnstile"');
+    expect(response.body).toContain(`data-sitekey="${TEST_TURNSTILE_SITE_KEY}"`);
+    expect(response.body).toContain("min-height:100dvh");
     writeFileSync("/tmp/report-form-en.html", response.body);
   });
 
   it("returns the French form when lang=fr", async () => {
-    const response = await handler(event({ method: "GET", query: { lang: "fr" } }));
+    const response = await handleReportForm(
+      event({ method: "GET", query: signedGetQuery({ lang: "fr" }) }),
+      formSecrets(),
+    );
     expect(response.statusCode).toBe(200);
     expect(response.body).toContain('lang="fr"');
     expect(response.body).toContain("Signaler une erreur ou envoyer un avis");
@@ -172,45 +248,54 @@ describe("public report form web trigger", () => {
   });
 
   it("prefills numeric IDs and slugs bug/amp/science/climatology and escapes XSS", async () => {
-    const numeric = await handler(
+    const numeric = await handleReportForm(
       event({
         method: "GET",
-        query: {
+        query: signedGetQuery({
           customfield_10049: "10023",
           customfield_10050: "10030",
           email: "crew@example.org",
           summary: "Broken pin",
-        },
+        }),
       }),
+      formSecrets(),
     );
     expect(numeric.body).toContain('value="10023" selected');
     expect(numeric.body).toContain('value="10030" selected');
     expect(numeric.body).toContain('value="crew@example.org"');
     expect(numeric.body).toContain('value="Broken pin"');
 
-    const slugs = await handler(
+    const slugs = await handleReportForm(
       event({
         method: "GET",
-        query: { reportType: "bug", tab: "amp", lang: "en" },
+        query: signedGetQuery({ reportType: "bug", tab: "amp", lang: "en" }),
       }),
+      formSecrets(),
     );
     expect(slugs.body).toContain('value="10023" selected');
     expect(slugs.body).toContain('value="10030" selected');
 
-    const science = await handler(event({ method: "GET", query: { tab: "science" } }));
+    const science = await handleReportForm(
+      event({ method: "GET", query: signedGetQuery({ tab: "science" }) }),
+      formSecrets(),
+    );
     expect(science.body).toContain('value="10031" selected');
-    const climatology = await handler(event({ method: "GET", query: { tab: "climatology" } }));
+    const climatology = await handleReportForm(
+      event({ method: "GET", query: signedGetQuery({ tab: "climatology" }) }),
+      formSecrets(),
+    );
     expect(climatology.body).toContain('value="10032" selected');
 
-    const xss = await handler(
+    const xss = await handleReportForm(
       event({
         method: "GET",
-        query: {
+        query: signedGetQuery({
           summary: `<script>alert(1)</script>`,
           email: `"><img src=x onerror=alert(1)>`,
           description: `</textarea><script>alert(2)</script>`,
-        },
+        }),
       }),
+      formSecrets(),
     );
     expect(xss.body).not.toContain("<script>alert(1)</script>");
     expect(xss.body).not.toContain("<script>alert(2)</script>");
@@ -222,7 +307,7 @@ describe("public report form web trigger", () => {
   it("silently accepts a filled honeypot without creating a ticket", async () => {
     const response = await handleReportForm(
       event({ method: "POST", body: validReport({ company: "Acme Bot" }) }),
-      { client: () => appClient, store: memoryStore() },
+      { client: () => appClient, store: memoryStore(), ...formSecrets() },
     );
     expect(response.statusCode).toBe(200);
     expect(parseBody(response)).toEqual({ ok: true, issueKey: null, accepted: true });
@@ -233,26 +318,26 @@ describe("public report form web trigger", () => {
     const store = memoryStore();
     const badEmail = await handleReportForm(
       event({ method: "POST", body: validReport({ email: "not-an-email" }) }),
-      { client: () => appClient, store },
+      { client: () => appClient, store, ...formSecrets() },
     );
     expect(badEmail.statusCode).toBe(400);
 
     const emptySummary = await handleReportForm(
       event({ method: "POST", body: validReport({ summary: "   " }) }),
-      { client: () => appClient, store },
+      { client: () => appClient, store, ...formSecrets() },
     );
     expect(emptySummary.statusCode).toBe(400);
 
     const badType = await handleReportForm(
       event({ method: "POST", body: validReport({ reportType: "99999" }) }),
-      { client: () => appClient, store },
+      { client: () => appClient, store, ...formSecrets() },
     );
     expect(badType.statusCode).toBe(400);
     expect(String(parseBody(badType).error)).toMatch(/reportType/);
 
     const badTab = await handleReportForm(
       event({ method: "POST", body: validReport({ tab: "weather" }) }),
-      { client: () => appClient, store },
+      { client: () => appClient, store, ...formSecrets() },
     );
     expect(badTab.statusCode).toBe(400);
     expect(String(parseBody(badTab).error)).toMatch(/tab/);
@@ -264,7 +349,7 @@ describe("public report form web trigger", () => {
           attachment: { filename: "x.exe", contentType: "application/x-msdownload", base64: "AAAA" },
         }),
       }),
-      { client: () => appClient, store },
+      { client: () => appClient, store, ...formSecrets() },
     );
     expect(badAttachment.statusCode).toBe(400);
     expect(appClient.calls).toHaveLength(0);
@@ -272,7 +357,12 @@ describe("public report form web trigger", () => {
 
   it("returns 429 on the 6th submission in the 10-minute window", async () => {
     const store = memoryStore();
-    const deps = { client: () => appClient, store, now: () => new Date("2026-12-22T04:00:00Z") };
+    const deps = {
+      client: () => appClient,
+      store,
+      now: () => new Date("2026-12-22T04:00:00Z"),
+      ...formSecrets(),
+    };
     for (let i = 0; i < 5; i += 1) {
       const response = await handleReportForm(event({ method: "POST", body: validReport() }), deps);
       expect(response.statusCode).toBe(201);
@@ -289,7 +379,7 @@ describe("public report form web trigger", () => {
         method: "POST",
         body: validReport({ reportType: "bug", tab: "science", lang: "fr" }),
       }),
-      { client: () => appClient, store: memoryStore() },
+      { client: () => appClient, store: memoryStore(), ...formSecrets() },
     );
     expect(response.statusCode).toBe(201);
     expect(parseBody(response)).toMatchObject({ ok: true, issueKey: "BMLT-42" });
@@ -331,6 +421,7 @@ describe("public report form web trigger", () => {
       {
         client: () => appClient,
         store: memoryStore(),
+        ...formSecrets(),
         uploadAttachment: async (issueKey, file) => {
           uploaded.push(`${issueKey}:${file.filename}:${file.contentType}:${file.bytes.toString()}`);
           return { ok: true, status: 200 };
@@ -352,6 +443,7 @@ describe("public report form web trigger", () => {
       {
         client: () => appClient,
         store: memoryStore(),
+        ...formSecrets(),
         uploadAttachment: async () => ({ ok: false, status: 403 }),
       },
     );
@@ -420,6 +512,7 @@ describe("public report form web trigger", () => {
         {
           client: () => appClient,
           store: memoryStore(),
+          ...formSecrets(),
           uploadAttachment: async (_issueKey, file) => {
             uploaded.push(file.contentType);
             return { ok: true, status: 200 };
@@ -457,7 +550,7 @@ describe("public report form web trigger", () => {
             },
           }),
         }),
-        { client: () => appClient, store: memoryStore() },
+        { client: () => appClient, store: memoryStore(), ...formSecrets() },
       );
       expect(response.statusCode).toBe(400);
       expect(parseBody(response).ok).toBe(false);
@@ -476,6 +569,7 @@ describe("public report form web trigger", () => {
     const response = await handleReportForm(event({ method: "POST", body: validReport() }), {
       client: () => appClient,
       store: memoryStore(),
+      ...formSecrets(),
     });
     expect(response.statusCode).toBe(400);
     expect(parseBody(response).ok).toBe(false);
@@ -483,12 +577,25 @@ describe("public report form web trigger", () => {
   });
 
   it("accepts application/x-www-form-urlencoded posts", async () => {
-    const raw = new URLSearchParams({
+    const signed = validReport({
       email: "crew@example.org",
       summary: "Form encoded",
       reportType: "support",
       tab: "marinas",
       lang: "en",
+    });
+    const raw = new URLSearchParams({
+      email: String(signed.email),
+      summary: String(signed.summary),
+      reportType: String(signed.reportType),
+      tab: String(signed.tab),
+      lang: String(signed.lang),
+      sig: String(signed.sig),
+      exp: String(signed.exp),
+      boundLang: String(signed.boundLang),
+      boundReportType: String(signed.boundReportType),
+      boundTab: String(signed.boundTab),
+      "cf-turnstile-response": String(signed["cf-turnstile-response"]),
     }).toString();
     const response = await handleReportForm(
       event({
@@ -496,7 +603,7 @@ describe("public report form web trigger", () => {
         rawBody: raw,
         contentType: "application/x-www-form-urlencoded",
       }),
-      { client: () => appClient, store: memoryStore() },
+      { client: () => appClient, store: memoryStore(), ...formSecrets() },
     );
     expect(response.statusCode).toBe(201);
     const fields = (appClient.calls[0]?.body as { fields: { customfield_10049: { id: string } } }).fields;
@@ -518,9 +625,311 @@ describe("public report form web trigger", () => {
     const response = await handleReportForm(event({ method: "POST", rawBody: oversized }), {
       client: () => appClient,
       store: memoryStore(),
+      ...formSecrets(),
     });
     expect(response.statusCode).toBe(400);
     expect(appClient.calls).toHaveLength(0);
+  });
+
+  it("signs and verifies HMAC links, and rejects expired, tampered, wrong-secret and missing values", () => {
+    const now = new Date("2026-12-22T12:00:00Z");
+    const exp = Math.floor(now.getTime() / 1000) + 3600;
+    const signed = signReportFormLink({
+      secret: TEST_HMAC_SECRET,
+      exp,
+      lang: "fr",
+      reportType: "bug",
+      tab: "science",
+    });
+    expect(signed).toMatchObject({ lang: "fr", reportType: "10023", tab: "10031", exp });
+    expect(
+      verifyReportFormSignature({
+        secret: TEST_HMAC_SECRET,
+        sig: signed.sig,
+        exp: signed.exp,
+        lang: "fr",
+        reportType: "10023",
+        tab: "10031",
+        now,
+      }),
+    ).toEqual({ ok: true, sig: signed.sig, exp });
+
+    expect(
+      verifyReportFormSignature({
+        secret: TEST_HMAC_SECRET,
+        sig: signed.sig,
+        exp: Math.floor(now.getTime() / 1000) - 1,
+        lang: "fr",
+        reportType: "10023",
+        tab: "10031",
+        now,
+      }).ok,
+    ).toBe(false);
+    expect(
+      verifyReportFormSignature({
+        secret: TEST_HMAC_SECRET,
+        sig: signed.sig,
+        exp: Math.floor(now.getTime() / 1000) - 1,
+        lang: "fr",
+        reportType: "10023",
+        tab: "10031",
+        now,
+      }),
+    ).toMatchObject({ ok: false, reason: "expired" });
+
+    const tampered = `${signed.sig.slice(0, 63)}${signed.sig.endsWith("a") ? "b" : "a"}`;
+    expect(
+      verifyReportFormSignature({
+        secret: TEST_HMAC_SECRET,
+        sig: tampered,
+        exp: signed.exp,
+        lang: "fr",
+        reportType: "10023",
+        tab: "10031",
+        now,
+      }),
+    ).toMatchObject({ ok: false, reason: "invalid" });
+
+    expect(
+      verifyReportFormSignature({
+        secret: "other-test-secret",
+        sig: signed.sig,
+        exp: signed.exp,
+        lang: "fr",
+        reportType: "10023",
+        tab: "10031",
+        now,
+      }),
+    ).toMatchObject({ ok: false, reason: "invalid" });
+
+    expect(
+      verifyReportFormSignature({
+        secret: TEST_HMAC_SECRET,
+        sig: "",
+        exp: "",
+        lang: "en",
+        reportType: "10024",
+        tab: "",
+        now,
+      }),
+    ).toMatchObject({ ok: false, reason: "missing" });
+  });
+
+  it("rejects missing, expired or invalid GET signatures with a bilingual 403, and fails closed when secrets are unset", async () => {
+    const missing = await handleReportForm(event({ method: "GET" }), formSecrets());
+    expect(missing.statusCode).toBe(403);
+    expect(missing.body).toContain("This report link is missing, invalid, or expired.");
+    expect(missing.body).toContain("Ce lien de signalement est absent, invalide ou expiré.");
+
+    const now = new Date("2026-12-22T12:00:00Z");
+    const expiredSig = signReportFormLink({
+      secret: TEST_HMAC_SECRET,
+      exp: Math.floor(now.getTime() / 1000) - 5,
+      lang: "en",
+      reportType: "10024",
+      tab: "",
+    });
+    const expired = await handleReportForm(
+      event({ method: "GET", query: { lang: "en", sig: expiredSig.sig, exp: String(expiredSig.exp) } }),
+      { ...formSecrets(), now: () => now },
+    );
+    expect(expired.statusCode).toBe(403);
+
+    const valid = signedGetQuery();
+    const tampered = await handleReportForm(
+      event({ method: "GET", query: { ...valid, sig: `${valid.sig.slice(0, 63)}0` } }),
+      formSecrets(),
+    );
+    expect(tampered.statusCode).toBe(403);
+
+    const unsetHmac = await handleReportForm(event({ method: "GET", query: signedGetQuery() }), {
+      ...formSecrets(),
+      hmacSecret: () => undefined,
+    });
+    expect(unsetHmac.statusCode).toBe(503);
+    expect(unsetHmac.body).toContain("The report form is not configured.");
+    expect(unsetHmac.body).toContain("Le formulaire de signalement n&#39;est pas configuré.");
+
+    const unsetTurnstile = await handleReportForm(event({ method: "GET", query: signedGetQuery() }), {
+      ...formSecrets(),
+      turnstileSiteKey: () => undefined,
+    });
+    expect(unsetTurnstile.statusCode).toBe(503);
+    expect(unsetTurnstile.body).toContain("The report form is not configured.");
+    expect(unsetTurnstile.body).toContain("Le formulaire de signalement n&#39;est pas configuré.");
+  });
+
+  it("rejects POST signatures before any KVS write or Jira call", async () => {
+    const store = memoryStore();
+    const missing = await handleReportForm(
+      event({ method: "POST", body: validReport({ sig: "", exp: "" }) }),
+      { client: () => appClient, store, ...formSecrets() },
+    );
+    expect(missing.statusCode).toBe(403);
+    expect(String(parseBody(missing).error)).toMatch(/invalid|expiré|expired/i);
+    expect(store.data.size).toBe(0);
+    expect(appClient.calls).toHaveLength(0);
+
+    const signed = validReport();
+    const tampered = await handleReportForm(
+      event({
+        method: "POST",
+        body: { ...signed, sig: `${String(signed.sig).slice(0, 63)}0` },
+      }),
+      { client: () => appClient, store, ...formSecrets() },
+    );
+    expect(tampered.statusCode).toBe(403);
+    expect(store.data.size).toBe(0);
+    expect(appClient.calls).toHaveLength(0);
+
+    const expiredBody = validReport();
+    const expired = await handleReportForm(
+      event({
+        method: "POST",
+        body: { ...expiredBody, exp: String(Math.floor(Date.now() / 1000) - 10) },
+      }),
+      { client: () => appClient, store, ...formSecrets() },
+    );
+    expect(expired.statusCode).toBe(403);
+    expect(store.data.size).toBe(0);
+
+    const wrongSecret = await handleReportForm(event({ method: "POST", body: validReport() }), {
+      client: () => appClient,
+      store,
+      ...formSecrets(),
+      hmacSecret: () => "another-test-secret",
+    });
+    expect(wrongSecret.statusCode).toBe(403);
+    expect(appClient.calls).toHaveLength(0);
+
+    const unset = await handleReportForm(event({ method: "POST", body: validReport() }), {
+      client: () => appClient,
+      store,
+      ...formSecrets(),
+      hmacSecret: () => "",
+    });
+    expect(unset.statusCode).toBe(503);
+    expect(store.data.size).toBe(0);
+    expect(appClient.calls).toHaveLength(0);
+  });
+
+  it("verifies Turnstile after validation and fails closed on fail, missing, network, timeout and unset keys", async () => {
+    const store = memoryStore();
+    const pass = await handleReportForm(event({ method: "POST", body: validReport() }), {
+      client: () => appClient,
+      store,
+      ...formSecrets(),
+    });
+    expect(pass.statusCode).toBe(201);
+
+    appClient = creatingClient();
+    const fail = await handleReportForm(event({ method: "POST", body: validReport() }), {
+      client: () => appClient,
+      store: memoryStore(),
+      ...formSecrets(),
+      verifyTurnstile: async () => false,
+    });
+    expect(fail.statusCode).toBe(403);
+    expect(String(parseBody(fail).error)).toMatch(/Turnstile/);
+    expect(appClient.calls).toHaveLength(0);
+
+    const missing = await handleReportForm(
+      event({ method: "POST", body: validReport({ "cf-turnstile-response": "" }) }),
+      { client: () => appClient, store: memoryStore(), ...formSecrets() },
+    );
+    expect(missing.statusCode).toBe(403);
+    expect(appClient.calls).toHaveLength(0);
+
+    const network = await handleReportForm(event({ method: "POST", body: validReport() }), {
+      client: () => appClient,
+      store: memoryStore(),
+      hmacSecret: () => TEST_HMAC_SECRET,
+      turnstileSiteKey: () => TEST_TURNSTILE_SITE_KEY,
+      turnstileSecretKey: () => TEST_TURNSTILE_SECRET_KEY,
+      fetchImpl: async () => {
+        throw new Error("turnstile network down");
+      },
+    });
+    expect(network.statusCode).toBe(403);
+    expect(appClient.calls).toHaveLength(0);
+
+    const timeout = await handleReportForm(event({ method: "POST", body: validReport() }), {
+      client: () => appClient,
+      store: memoryStore(),
+      hmacSecret: () => TEST_HMAC_SECRET,
+      turnstileSiteKey: () => TEST_TURNSTILE_SITE_KEY,
+      turnstileSecretKey: () => TEST_TURNSTILE_SECRET_KEY,
+      turnstileTimeoutMs: 20,
+      fetchImpl: (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+        }),
+    });
+    expect(timeout.statusCode).toBe(403);
+    expect(appClient.calls).toHaveLength(0);
+
+    const siteverify = await handleReportForm(event({ method: "POST", body: validReport() }), {
+      client: () => appClient,
+      store: memoryStore(),
+      hmacSecret: () => TEST_HMAC_SECRET,
+      turnstileSiteKey: () => TEST_TURNSTILE_SITE_KEY,
+      turnstileSecretKey: () => TEST_TURNSTILE_SECRET_KEY,
+      fetchImpl: async (url, init) => {
+        expect(String(url)).toBe(TURNSTILE_SITEVERIFY_URL);
+        expect(init?.method).toBe("POST");
+        const body = String(init?.body ?? "");
+        expect(body).toContain(`secret=${TEST_TURNSTILE_SECRET_KEY}`);
+        expect(body).toContain(`response=${TEST_TURNSTILE_TOKEN}`);
+        expect(body).toContain("remoteip=203.0.113.10");
+        return new Response(JSON.stringify({ success: true }), { status: 200 });
+      },
+    });
+    expect(siteverify.statusCode).toBe(201);
+
+    appClient = creatingClient();
+    const unset = await handleReportForm(event({ method: "POST", body: validReport() }), {
+      client: () => appClient,
+      store: memoryStore(),
+      ...formSecrets(),
+      turnstileSecretKey: () => undefined,
+    });
+    expect(unset.statusCode).toBe(503);
+    expect(appClient.calls).toHaveLength(0);
+  });
+
+  it("escapes the Turnstile site key and keeps hidden signature fields and the full-screen structure", () => {
+    const html = renderReportFormHtml({
+      lang: "en",
+      email: "",
+      summary: "",
+      description: "",
+      reportTypeId: "10024",
+      tabId: "",
+      query: {},
+      signature: {
+        sig: "abc",
+        exp: "1999999999",
+        boundLang: "en",
+        boundReportType: "10024",
+        boundTab: "",
+      },
+      turnstileSiteKey: `abc"><img src=x onerror=alert(1)>`,
+    });
+    expect(html).toContain("https://challenges.cloudflare.com/turnstile/v0/api.js");
+    expect(html).toContain('class="cf-turnstile"');
+    expect(html).toContain('data-sitekey="abc&quot;&gt;&lt;img src=x onerror=alert(1)&gt;"');
+    expect(html).not.toContain(`data-sitekey="abc"><img`);
+    expect(html).toContain('name="sig"');
+    expect(html).toContain('name="exp"');
+    expect(html).toContain('name="boundLang"');
+    expect(html).toContain('name="boundReportType"');
+    expect(html).toContain('name="boundTab"');
+    expect(html).toContain("min-height:100vh");
+    expect(html).toContain("min-height:100dvh");
+    expect(html).toContain("grid-template-columns:1fr 1fr");
+    expect(REPORT_FORM_CSP).toContain("script-src 'unsafe-inline' https://challenges.cloudflare.com");
+    expect(REPORT_FORM_CSP).toContain("frame-src https://challenges.cloudflare.com");
+    expect(REPORT_FORM_CSP).toContain("connect-src 'self' https://challenges.cloudflare.com");
   });
 });
 

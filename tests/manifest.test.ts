@@ -79,6 +79,7 @@ describe("manifest.yml", () => {
       "https://api.blueintelligence.online",
       "https://api.open-meteo.com",
       "https://blueintelligence.online",
+      "https://challenges.cloudflare.com",
       "https://marine-api.open-meteo.com",
     ]);
   });
@@ -171,7 +172,7 @@ describe("assess-landfall handler (the rovo:mcp tool)", () => {
 });
 
 describe("manifest egress for marine context", () => {
-  it("declares exactly the four owner-authorized public egress hosts", () => {
+  it("declares exactly the owner-authorized public egress hosts", () => {
     const parsed = parse(readFileSync("manifest.yml", "utf8")) as {
       permissions: { external?: { fetch?: { backend?: Array<{ address: string }> } } };
     };
@@ -181,6 +182,7 @@ describe("manifest egress for marine context", () => {
       "https://marine-api.open-meteo.com",
       "https://api.blueintelligence.online",
       "https://blueintelligence.online",
+      "https://challenges.cloudflare.com",
     ]);
     expect(hosts.join(" ")).not.toMatch(
       /marineregions\.org|emodnet-bathymetry|noonsite|noforeignland|navily|activecaptain|cruiserswiki|doyle|imray|navoplan/i,
