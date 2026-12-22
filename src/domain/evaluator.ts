@@ -1,6 +1,7 @@
 import catalogue from "../data/landfall_cases.json";
 import { normalizedCitationUrl, publisherHost, rankPortCitations } from "./citations";
 import { evidenceFromCase } from "./evidence";
+import { haversineKm } from "./geodesy";
 import { assessSensor } from "./sensor";
 import { resolveThresholds, thresholdProblems } from "./thresholds";
 import type {
@@ -17,9 +18,7 @@ import type {
   VerdictSource,
 } from "./types";
 
-/** Same radius as bm-harbor-spatial (`earth_radius_km` in the bundle). */
-export const EARTH_RADIUS_KM = 6371.0;
-
+export { EARTH_RADIUS_KM, haversineKm } from "./geodesy";
 export { DEFAULT_THRESHOLDS } from "./thresholds";
 
 export const REASON_ORDER: ReasonCode[] = [
@@ -37,19 +36,6 @@ const BLOCKING = new Set<ReasonCode>(["ZONE_MISMATCH", "GAP_OVER_LIMIT", "SOURCE
 
 const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 const DAY_MS = 86_400_000;
-
-export function haversineKm(
-  a: { lat: number; lon: number },
-  b: { lat: number; lon: number },
-): number {
-  const rad = Math.PI / 180;
-  const la1 = a.lat * rad;
-  const la2 = b.lat * rad;
-  const dla = la2 - la1;
-  const dlo = (b.lon - a.lon) * rad;
-  const h = Math.sin(dla / 2) ** 2 + Math.cos(la1) * Math.cos(la2) * Math.sin(dlo / 2) ** 2;
-  return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(h));
-}
 
 /** Half-up to 0.1 km for a non-negative gap. Same expression as the PICO evaluator. */
 export function formatGapKm(gap: number): string {

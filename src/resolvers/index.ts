@@ -1,4 +1,6 @@
 import Resolver from "@forge/resolver";
+import { shoreWatchExample } from "../shore-watch-example";
+import { replayMeae, reviewShoreWatch } from "../shore-watch-review";
 import { createRecommendedSubtask } from "../actions";
 import { asUserGraph } from "../graph";
 import { asUserClient } from "../jira";
@@ -35,6 +37,19 @@ function graphLookup(issue: { id: string; cloudId?: string }) {
     ? { graph: asUserGraph(), cloudId: issue.cloudId, issueId: issue.id }
     : undefined;
 }
+
+// A fixed replay only. It accepts no evidence, identity or clock from the browser.
+resolver.define("shoreWatchExample", () => {
+  try {
+    return shoreWatchExample();
+  } catch {
+    return { error: "Shore Watch example unavailable." };
+  }
+});
+
+resolver.define("shoreWatchReplay", () => replayMeae());
+resolver.define("shoreWatchLive", ({ context }) => reviewShoreWatch(context, "read"));
+resolver.define("shoreWatchApprove", ({ context, payload }) => reviewShoreWatch(context, "approve", payload));
 
 resolver.define("loadPanel", async (request) => {
   const issue = currentIssue(request.context);

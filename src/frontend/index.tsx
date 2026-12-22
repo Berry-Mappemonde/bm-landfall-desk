@@ -22,9 +22,12 @@ import ForgeReconciler, {
 } from "@forge/react";
 import { invoke } from "@forge/bridge";
 import type { Assessment, CitationAuthority, Verdict } from "../domain/types";
+import { parseCorrection } from "../domain/correction";
 import { parseReadingReply } from "../domain/rovo-reading";
 import type { BlueIntelligenceReview } from "../domain/review";
 import type { PanelState } from "../panel";
+import type { ShoreWatchExample } from "../shore-watch-example";
+import { WatchReview } from "./watch-review";
 
 type FormValues = Record<string, string>;
 
@@ -347,6 +350,159 @@ const App = () => {
           <Text>{notice}</Text>
         </SectionMessage>
       ) : null}
+
+      {panel ? <WatchReview key={"watch-" + (issue?.key || issue?.id)} /> : null}
+      <ShoreWatch key={issue?.key || issue?.id} />
+      {panel ? <CorrectionPreview key={"correction-" + (issue?.key || issue?.id)} /> : null}
+    </Stack>
+  );
+};
+
+const CorrectionPreview = () => {
+  // Closing the sandbox or switching issues discards the entire local preview.
+  const [raw, setRaw] = useState<string | null>(null);
+  if (raw === null) {
+    return (
+      <Inline space="space.100">
+        <Button onClick={() => setRaw("")}>Preview correction / Aperçu de la correction</Button>
+      </Inline>
+    );
+  }
+
+  const preview = raw ? parseCorrection(raw) : null;
+  const meta = preview?.metadata;
+  return (
+    <Stack space="space.100">
+      <Heading size="small">Cartographic correction / Correction cartographique</Heading>
+      <Text>
+        Sandbox with fictional data. No issue link, submission or verdict change. Origin and PNG are unverified.
+      </Text>
+      <Text>
+        Données fictives. Aucun lien au ticket, envoi ou changement de verdict. Provenance et PNG non vérifiés.
+      </Text>
+      <Label labelFor="correction-geojson">Paste proposal GeoJSON / Coller la proposition GeoJSON</Label>
+      <TextArea id="correction-geojson" value={raw} onChange={(event) => setRaw(event.target.value)} />
+      <Inline space="space.100">
+        <Button isDisabled={!raw} onClick={() => setRaw("")}>Clear / Effacer</Button>
+        <Button onClick={() => setRaw(null)}>Close / Fermer</Button>
+      </Inline>
+      {preview && meta ? (
+        <Stack space="space.100">
+          <Inline space="space.100">
+            <Lozenge appearance="inprogress">{meta.status}</Lozenge>
+            <Text>{meta.proposal_id} · {meta.created_at}</Text>
+          </Inline>
+          <Text>Feature / Objet · {meta.feature_id} · Base · {meta.base_version}</Text>
+          {preview.features.map(({ geometry, properties }, index) => (
+            <Text key={index}>
+              {index === 0 ? "Before / Avant" : "After / Après"} · {properties.name} ·
+              {" "}Lon {geometry.coordinates[0]}° · Lat {geometry.coordinates[1]}° · VHF {properties.vhf ?? "—"}
+            </Text>
+          ))}
+          <Text>
+            Shift / Déplacement · {meta.geometry_shift_m} m · Bearing / Relèvement ·{" "}
+            {meta.bearing_deg === null ? "—" : `${meta.bearing_deg}°`}
+          </Text>
+          <Text>Reason / Motif · {meta.justification}</Text>
+          <Text>Source · {meta.source_note}</Text>
+        </Stack>
+      ) : raw ? (
+        <SectionMessage appearance="warning" title="Invalid proposal / Proposition invalide">
+          <Text>Paste the complete GeoJSON export. Collez l’export GeoJSON complet.</Text>
+        </SectionMessage>
+      ) : null}
+    </Stack>
+  );
+};
+
+// The replay is independent of the current issue. Only opening it calls the read-only resolver.
+const ShoreWatch = () => {
+  const [view, setView] = useState<"closed" | "loading" | "failed" | ShoreWatchExample>("closed");
+  const request = React.useRef(0);
+
+  async function toggle() {
+    const id = ++request.current;
+    if (view !== "closed") {
+      setView("closed");
+      return;
+    }
+    setView("loading");
+    try {
+      const replay = await invoke<ShoreWatchExample>("shoreWatchExample");
+      if (id !== request.current) return;
+      if (!replay || !("example" in replay) || replay.example !== true || replay.readOnly !== true || replay.issueKey !== null ||
+          !replay.incident?.baseline || !replay.incident.signal || !replay.incident.decision ||
+          !replay.candidates?.length || replay.candidates.some(option => !option.reasons?.length)) {
+        setView("failed");
+        return;
+      }
+      setView(replay);
+    } catch {
+      if (id === request.current) setView("failed");
+    }
+  }
+
+  return (
+    <Stack space="space.100">
+      <Inline space="space.100">
+        <Button onClick={toggle}>{view === "closed" ? "Shore Watch · Illustrative exercise" : "Close Shore Watch"}</Button>
+      </Inline>
+      {view === "loading" ? <Spinner label="Loading the Shore Watch example" /> : null}
+      {view === "failed" ? (
+        <SectionMessage appearance="warning" title="Shore Watch example unavailable">
+          <Text>Close and reopen the prototype to retry. The issue is unchanged.</Text>
+        </SectionMessage>
+      ) : null}
+      {typeof view === "object" ? <ShoreWatchIncident replay={view} /> : null}
+    </Stack>
+  );
+};
+
+const ShoreWatchIncident = ({ replay }: { replay: ShoreWatchExample }) => {
+  const { baseline, signal, decision } = replay.incident;
+  const source = (item: typeof signal.source) => `${item.name} · ${item.label} · ${item.asOf}`;
+  const windowText = (range: typeof baseline.eta) => `${range.start} to ${range.end}`;
+  return (
+    <Stack space="space.150">
+      <SectionMessage appearance="information" title="Shore Watch · Read-only prototype">
+        <Text>Review clock · {replay.assessmentClock}. {replay.explanation}</Text>
+      </SectionMessage>
+      <Stack space="space.050">
+        <Heading size="small">Risk signal · {signal.zone}</Heading>
+        <Text>{source(signal.source)}</Text>
+        <Text>“{signal.previous.level ?? "Unknown"}” → “{signal.current.level ?? "Unknown"}”</Text>
+        <Text>{signal.current.materialText}</Text>
+        <Text>Valid {windowText(signal.validity)}</Text>
+      </Stack>
+      <Stack space="space.050">
+        <Heading size="small">Frozen plan · {baseline.planVersion} · {baseline.id}</Heading>
+        <Text>{baseline.from} → {baseline.to} · ETA {windowText(baseline.eta)}</Text>
+        <Text>{source(baseline.source)}</Text>
+      </Stack>
+      {replay.candidates.map(({ candidate, verdict, reasons }) => {
+        const { simulation, evidence } = candidate;
+        return (
+          <Stack key={candidate.id} space="space.050">
+            <Inline space="space.100">
+              <Heading size="small">{candidate.stopover} · {candidate.zone}</Heading>
+              <Lozenge appearance={lozengeAppearance(verdict)} isBold>{verdict}</Lozenge>
+            </Inline>
+            {reasons.map(reason => <Text key={reason.code + reason.detail}>{reason.code} · {reason.detail}</Text>)}
+            <Text>{simulation.distanceNm} nautical miles · ETA {windowText(simulation.eta)}</Text>
+            <Text>{source(simulation.source)} · Inputs {simulation.inputVersion}</Text>
+            <Text>
+              “{evidence.level ?? "Unknown"}” · Recorded entry status {evidence.portOfEntryVerified === true
+                ? "verified" : evidence.portOfEntryVerified === false ? "unverified" : "unknown"}
+            </Text>
+            <Text>{source(evidence.source)}</Text>
+          </Stack>
+        );
+      })}
+      <Inline space="space.100">
+        <Heading size="small">Lookout and captain decision</Heading>
+        <Lozenge appearance="inprogress">{decision.state}</Lozenge>
+      </Inline>
+      <Text>The captain has final authority. No route has been selected or sent.</Text>
     </Stack>
   );
 };

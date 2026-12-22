@@ -1,3 +1,4 @@
+import { shoreWatchExample } from "./shore-watch-example";
 import { EMBEDDED_ASSESSMENT_CLOCK, evaluateExample, exampleIds } from "./domain/cases";
 import { formatIsoDay } from "./domain/evaluator";
 import { attachFleetVerdicts, loadGraphContext, asUserGraph, type GraphContext, type TeamworkGraphClient } from "./graph";
@@ -44,6 +45,7 @@ export async function handler(input: RovoInput = {}): Promise<unknown> {
 
 export async function runAssessment(input: RovoInput = {}, deps: RovoDeps = {}): Promise<unknown> {
   const caseId = readText(input.caseId ?? input.payload?.caseId)?.toLowerCase();
+  if (caseId === "sample-shore-watch") return shoreWatchExample();
   if (caseId) {
     return assessExample(caseId);
   }

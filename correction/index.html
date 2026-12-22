@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">
+  <title>Marina de Pointe-à-Pitre · BM Landfall Desk</title>
+  <style>/* styles */</style>
+</head>
+<body>
+  <header><div class="frame top">
+    <img src="__ICON__" alt="" width="36" height="36">
+    <strong>BM Landfall Desk</strong>
+    <span class="state"><i></i><span data-en="Offline sandbox">Bac à sable local</span></span>
+    <nav aria-label="Langue / Language">
+      <button id="fr" lang="fr" aria-pressed="true">FR</button>
+      <button id="en" lang="en" aria-pressed="false">EN</button>
+    </nav>
+  </div></header>
+  <main class="frame">
+    <div class="title">
+      <div>
+        <div class="eyebrow" data-en="Map correction   /   Guadeloupe">Correction cartographique   /   Guadeloupe</div>
+        <h1 data-en="Pointe-à-Pitre Marina">Marina de Pointe-à-Pitre</h1>
+      </div>
+      <div id="tools" class="row">
+        <input id="file" type="file" accept=".geojson,.json" hidden>
+        <button class="secondary" id="load" data-en="Review GeoJSON">Relire un GeoJSON</button>
+        <button class="secondary" id="example" data-en="Reset example">Réinitialiser l’exemple</button>
+      </div>
+    </div>
+    <section id="editor">
+      <article class="card">
+        <canvas id="map" width="1440" height="900" tabindex="0" role="group" aria-describedby="hint"></canvas>
+        <div class="metrics" aria-live="polite">
+          <div><small data-en="Distance">Déplacement</small><strong id="distance"></strong></div>
+          <div><small data-en="Bearing">Relèvement</small><strong id="bearing"></strong></div>
+          <div><small data-en="VHF channel">Canal VHF</small><strong id="channel"></strong></div>
+        </div>
+        <p id="hint" data-en="Drag the blue pin, click on the chart or use the arrow keys.">Déplacez le repère bleu, cliquez sur le plan ou utilisez les flèches du clavier.</p>
+      </article>
+      <form class="card" id="edit" novalidate autocomplete="off">
+        <h2 data-en="Proposed changes">Modifications proposées</h2>
+        <div class="baseline">
+          <span data-en="Current position">Position actuelle</span>
+          <button type="button" id="original" data-en="Use this position">Reprendre ce point</button>
+          <div>16.2412°, −61.5331° &nbsp; · &nbsp; WGS 84</div>
+        </div>
+        <div class="coordinates">
+          <label>Latitude<input id="lat" inputmode="decimal" required maxlength="20"></label>
+          <label>Longitude<input id="lon" inputmode="decimal" required maxlength="20"></label>
+          <label>VHF<input id="vhf" inputmode="numeric" placeholder="—" maxlength="3"></label>
+        </div>
+        <label><span data-en="Reason for correction">Motif de la correction</span>
+          <textarea id="reason" rows="3" required maxlength="300"></textarea>
+        </label>
+        <label><span data-en="Source">Source</span>
+          <input id="source" required maxlength="180">
+        </label>
+        <p id="error" role="alert" hidden></p>
+        <button class="primary" type="submit" id="prepare">
+          <span data-en="Review proposal">Vérifier la proposition</span><span aria-hidden="true">→</span>
+        </button>
+        <p class="privacy" data-en="No data is sent. The published map stays unchanged.">Aucun envoi. La carte publiée reste inchangée.</p>
+      </form>
+    </section>
+    <section id="review" hidden>
+      <article class="card">
+        <div id="proof"></div>
+        <dl>
+          <dt data-en="Before">Avant</dt><dd id="before"></dd>
+          <dt data-en="After">Après</dt><dd id="after"></dd>
+          <dt data-en="Shift">Déplacement</dt><dd id="movement"></dd>
+          <dt data-en="Reason">Motif</dt><dd id="why"></dd>
+          <dt>Source</dt><dd id="evidence"></dd>
+        </dl>
+      </article>
+      <article class="card" id="handoff">
+        <div class="row">
+          <h2 id="ready" tabindex="-1" data-en="Jira draft">Brouillon Jira</h2>
+          <span class="tag">NEEDS_REVIEW</span>
+        </div>
+        <p data-en="Download these three files for manual review. No ticket has been created.">Téléchargez les trois fichiers pour une revue manuelle. Aucun ticket n’a été créé.</p>
+        <p id="reopened" hidden data-en="Read-only preview from a local file. The image was redrawn. Source and authorship are unverified.">Relecture d’un fichier local. L’image a été redessinée. La source et l’auteur restent à vérifier.</p>
+        <div class="downloads">
+          <a id="png" download="before-after.png">↓ &nbsp; before-after.png</a>
+          <a id="geo" download="correction.geojson">↓ &nbsp; correction.geojson</a>
+          <a id="jira" download="jira-draft.txt">↓ &nbsp; jira-draft.txt</a>
+        </div>
+        <details><summary data-en="View Jira draft">Lire le brouillon Jira</summary><pre id="ticket"></pre></details>
+        <details><summary data-en="GeoJSON for Landfall Desk">GeoJSON pour Landfall Desk</summary>
+          <p data-en="Select and copy the text into Preview correction in the issue panel.">Sélectionnez le texte et copiez-le dans « Aperçu de la correction » du panneau Jira.</p>
+          <textarea id="json" aria-label="GeoJSON" rows="8" readonly></textarea>
+        </details>
+        <button id="back" class="secondary" data-en="Back to editing">Revenir à la modification</button>
+      </article>
+    </section>
+    <footer>
+      <span data-en="Fictional sample · Do not use for navigation">Exemple fictif · Ne pas utiliser pour naviguer</span>
+      <span>© Berry-Mappemonde &nbsp; / &nbsp; sandbox-v1</span>
+    </footer>
+  </main>
+  <script>/* application */</script>
+</body>
+</html>

@@ -131,19 +131,23 @@ describe("manifest wiring for real issue fields", () => {
     expect(agent.conversationStarters?.join(" ")).not.toMatch(/ajaccio|marigot/i);
   });
 
-  it("keeps backend code out of the panel and its shared reply validator", () => {
-    const frontend = readFileSync("src/frontend/index.tsx", "utf8");
+  it("keeps backend code out of the panel and its JSON validators", () => {
+    const frontend = ["index", "watch-review"].map(file =>
+      readFileSync("src/frontend/" + file + ".tsx", "utf8")).join("\n");
     const localImports = [...frontend.matchAll(/^import (type )?[^;]*from "(\.\.?\/[^"]+)";/gm)];
     expect(localImports.length).toBeGreaterThan(0);
     for (const match of localImports) {
-      if (match[2] === "../domain/rovo-reading") continue;
+      if (["../domain/rovo-reading", "../domain/correction", "./watch-review"].includes(match[2])) continue;
       expect(match[1], match[2]).toBe("type ");
     }
-    // Both layers validate the same JSON. The validator must have no runtime dependencies.
-    const validator = readFileSync("src/domain/rovo-reading.ts", "utf8");
-    expect(validator.replace(/^import type [^;]*;/gm, "")).not.toMatch(
-      /\b(?:import|require)\b|\bexport\s+[^;]*?\sfrom\s+["']/,
-    );
+    // Only the correction parser needs a runtime dependency, the pure geodesy helpers.
+    for (const file of ["rovo-reading", "correction", "geodesy"]) {
+      const source = readFileSync("src/domain/" + file + ".ts", "utf8").replace(/^import type [^;]*;/gm, "");
+      const checked = file === "correction"
+        ? source.replace(/^import \{[^;}]+\} from "\.\/geodesy";/m, "")
+        : source;
+      expect(checked, file).not.toMatch(/\b(?:import|require)\b|\bexport\s+[^;]*?\sfrom\s+["']/);
+    }
   });
 
   it("never states a land border between France and the United Kingdom", () => {
