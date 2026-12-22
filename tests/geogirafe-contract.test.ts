@@ -174,6 +174,10 @@ describe("saving to the sandbox", () => {
     const fixture = readFileSync(join(spike, "fixture.geojson"), "utf8");
     expect(JSON.parse(fixture)).toMatchObject({ label: "illustrative", date: "2026-12-22" });
     await put(point, feature({ type: "Point", coordinates: [1, 1] }));
+    // A fixed list, because every test here starts the stub. vendor/ and sandbox/ are the gitignored folders.
+    expect(readdirSync(spike).filter(name => !name.startsWith(".") && name !== "vendor" && name !== "sandbox").sort()).toEqual([
+      "config.json", "fetch-viewer.sh", "fixture.geojson", "stub-server.d.mts", "stub-server.mjs", "themes.json",
+    ]);
     expect(readdirSync(dir).sort()).toEqual(["sandbox", "secret.txt", "viewer"]);
     expect(readdirSync(join(dir, "sandbox"))).toEqual(["proposals.geojson"]);
     expect(readFileSync(join(spike, "fixture.geojson"), "utf8")).toBe(fixture);
@@ -204,6 +208,10 @@ describe("local only", () => {
     const r = await put(point, feature({ type: "Point", coordinates: [1, 1] }), { Origin: "https://evil.example" });
     expect(r.status).toBe(403);
     expect(r.headers.get("access-control-allow-origin")).toBeNull();
+  });
+
+  it("answers a malformed address with 400", async () => {
+    expect(await raw({ Host: `${HOST}:${port}` }, "//")).toBe(400);
   });
 
   it("serves the viewer folder only and blocks its outside requests", async () => {

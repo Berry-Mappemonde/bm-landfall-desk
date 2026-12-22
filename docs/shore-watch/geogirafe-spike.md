@@ -51,7 +51,7 @@ Stop the server with Ctrl+C. To start again from the fixture, stop it and delete
 ## What GeoGirafe needs
 
 - **Backend.** No GeoMapFish. It needs a `themes.json`, a WMS image service and OGC API Features. Only WMS layers can be edited, and the layer's `layers` value must match a collection id.
-- **Schema.** The server must declare OGC API Features Part 1 (core, GeoJSON), Part 4 (create/replace/delete) and Part 5 (schemas). Without them the viewer refuses to edit. The schema must name the geometry type, for example `geometry-point`.
+- **Schema.** The server must declare OGC API Features Part 1 (core, GeoJSON), Part 4 (create/replace/delete) and Part 5 (schemas). Without schemas the viewer refuses to edit a layer. Without Part 4 the user can edit, but Save fails. The schema must name the geometry type, for example `geometry-point`.
 - **Rights.** They come from the `Allow` header of an `OPTIONS` request. A missing header means everything is allowed, so a server must always send it.
 - **Configuration.** `config.json` needs a `crs` key, even empty. The viewer does not start without it.
 
@@ -60,7 +60,7 @@ Stop the server with Ctrl+C. To start again from the fixture, stop it and delete
 - **Save writes at once.** There is no "propose" step. A real server must only accept edits into a separate proposal collection.
 - **No standard version check.** GeoGirafe sends no `If-Match` header. The stub puts `base_version` in the schema as a read-only field, which the viewer sends back. A real server would need the same.
 - **Short error messages.** The user sees the HTTP status, not the server's explanation.
-- **Coordinates.** The map and the stub both use longitude/latitude (EPSG:4326). Reading the source, a server that lacks the map's projection would return positions the viewer does not convert. A Web Mercator map needs a server that supports it.
+- **Coordinates.** The map and the stub both use longitude/latitude (EPSG:4326). According to the source, if a server lacks the map's projection, the viewer converts positions when it saves but not when it reads. It could then store wrong positions. The viewer offers to switch projection when the server stores another one, but the user can decline. A Web Mercator map therefore needs a server that supports that projection.
 - **HTTPS for login.** Over HTTP the viewer reports that authentication will not work.
 - **Desktop only.** Mobile editing was not tested.
 

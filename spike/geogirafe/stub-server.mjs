@@ -221,6 +221,7 @@ export function createStub({
       response.end(request.method === "HEAD" ? undefined : body);
     };
     const json = (body, type = "application/json") => send(200, type, JSON.stringify(body));
+    if (!URL.canParse(request.url, base)) throw new HttpError(400, "Invalid URL.");
     const url = new URL(request.url, base);
     const allow = (...methods) => {
       const header = { Allow: [...methods, "OPTIONS"].join(", ") };
