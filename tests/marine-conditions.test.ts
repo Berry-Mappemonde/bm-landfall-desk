@@ -334,7 +334,7 @@ describe("marine conditions connector (waves, depth, AMP; context only)", () => 
     expect(after).toEqual(before);
   });
 
-  it("declares exactly the four authorized egress hosts and omits forbidden sources", () => {
+  it("declares exactly the authorized egress hosts and omits forbidden sources", () => {
     const manifest = parse(readFileSync("manifest.yml", "utf8")) as {
       permissions: { external?: { fetch?: { backend?: Array<{ address: string }> } } };
     };
@@ -344,6 +344,7 @@ describe("marine conditions connector (waves, depth, AMP; context only)", () => 
       `https://${MARINE_WAVES_HOST}`,
       "https://api.blueintelligence.online",
       `https://${BLUE_INTELLIGENCE_PUBLIC_HOST}`,
+      "https://challenges.cloudflare.com",
     ]);
     expect(hosts.join("\n")).not.toMatch(
       /www\.marineregions\.org|rest\.emodnet-bathymetry\.eu|noonsite|noforeignland|navily|activecaptain|cruiserswiki|doyle|imray|navoplan/i,

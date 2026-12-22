@@ -1,0 +1,466 @@
+/**
+ * Self-contained bilingual HTML for the public BMLT report form.
+ * No Forge imports. CSS and form logic are inlined. When a Turnstile site
+ * key is configured, the page loads the Cloudflare widget script from
+ * https://challenges.cloudflare.com/turnstile/v0/api.js.
+ */
+
+export type ReportLang = "en" | "fr";
+
+export interface ReportFormSignatureFields {
+  sig: string;
+  exp: string;
+  boundLang: string;
+  boundReportType: string;
+  boundTab: string;
+}
+
+export interface ReportFormPrefill {
+  lang: ReportLang;
+  email: string;
+  summary: string;
+  description: string;
+  reportTypeId: string;
+  tabId: string;
+  query: Record<string, string>;
+  signature?: ReportFormSignatureFields;
+  turnstileSiteKey?: string;
+  langHrefs?: { fr: string; en: string };
+}
+
+export interface ReportTypeOption {
+  id: string;
+  slug: string;
+  en: string;
+  fr: string;
+}
+
+export interface TabOption {
+  id: string;
+  slug: string;
+  en: string;
+  fr: string;
+}
+
+export const REPORT_TYPES: readonly ReportTypeOption[] = [
+  { id: "10020", slug: "missing", en: "Missing information", fr: "Information manquante" },
+  { id: "10021", slug: "misplaced", en: "Misplaced information", fr: "Information mal placée" },
+  { id: "10022", slug: "closed", en: "Closed or outdated", fr: "Fermé ou obsolète" },
+  { id: "10023", slug: "bug", en: "Bug", fr: "Anomalie" },
+  { id: "10024", slug: "support", en: "Support", fr: "Assistance" },
+  { id: "10025", slug: "other", en: "Other", fr: "Autre" },
+];
+
+export const BI_TABS: readonly TabOption[] = [
+  { id: "10026", slug: "projects", en: "Projects", fr: "Projets" },
+  { id: "10027", slug: "marinas", en: "Marinas", fr: "Marinas" },
+  { id: "10028", slug: "capitaineries", en: "Capitaineries", fr: "Capitaineries" },
+  { id: "10029", slug: "formalities", en: "Formalities", fr: "Formalités" },
+  { id: "10030", slug: "amp", en: "AMP", fr: "AMP" },
+  { id: "10031", slug: "science", en: "Science", fr: "Science" },
+  { id: "10032", slug: "climatology", en: "Climatology", fr: "Climatologie" },
+  { id: "10033", slug: "other", en: "Other", fr: "Autre" },
+];
+
+export const DEFAULT_REPORT_TYPE_ID = "10024";
+export const PUBLIC_CONTACT = "contact@berrymappemonde.org";
+
+const COPY = {
+  en: {
+    title: "Report an error or send feedback",
+    subtitle: "Blue Intelligence / Berry-Mappemonde",
+    email: "Email",
+    reportType: "Report type",
+    tab: "Blue Intelligence tab",
+    tabNone: "Not specified",
+    attachment: "Attachment (optional)",
+    attachmentHint: "Image, PDF or text, max 2 MB",
+    summary: "Summary",
+    description: "Description",
+    send: "Send",
+    sending: "Sending…",
+    privacy: `We use your email only to follow up on this report. Contact: ${PUBLIC_CONTACT}`,
+    required: "Please fill in a valid email and a summary.",
+    tooBig: "The attachment must be 2 MB or smaller.",
+    badType: "Attachment must be PNG, JPEG, WebP, GIF, PDF or plain text.",
+    failed: "The report could not be sent.",
+    turnstile: "Please complete the anti-spam check.",
+    rate: "Too many reports. Please wait a few minutes.",
+    thanks: "Thank you. Ticket",
+    another: "Submit another report",
+    attachWarn: "The ticket was created, but the attachment could not be uploaded.",
+    langFr: "FR",
+    langEn: "EN",
+  },
+  fr: {
+    title: "Signaler une erreur ou envoyer un avis",
+    subtitle: "Blue Intelligence / Berry-Mappemonde",
+    email: "E-mail",
+    reportType: "Type de signalement",
+    tab: "Onglet Blue Intelligence",
+    tabNone: "Non précisé",
+    attachment: "Pièce jointe (facultatif)",
+    attachmentHint: "Image, PDF ou texte, 2 Mo max",
+    summary: "Résumé",
+    description: "Description",
+    send: "Envoyer",
+    sending: "Envoi…",
+    privacy: `Nous utilisons votre e-mail uniquement pour le suivi de ce signalement. Contact : ${PUBLIC_CONTACT}`,
+    required: "Indiquez un e-mail valide et un résumé.",
+    tooBig: "La pièce jointe doit faire 2 Mo au maximum.",
+    badType: "Pièce jointe : PNG, JPEG, WebP, GIF, PDF ou texte brut.",
+    failed: "Le signalement n'a pas pu être envoyé.",
+    turnstile: "Veuillez terminer la vérification anti-spam.",
+    rate: "Trop de signalements. Réessayez dans quelques minutes.",
+    thanks: "Merci. Ticket",
+    another: "Envoyer un autre signalement",
+    attachWarn: "Le ticket a été créé, mais la pièce jointe n'a pas pu être envoyée.",
+    langFr: "FR",
+    langEn: "EN",
+  },
+} as const;
+
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export function resolveReportTypeId(raw: string | undefined, fallback = DEFAULT_REPORT_TYPE_ID): string | undefined {
+  if (raw === undefined || raw.trim() === "") {
+    return fallback;
+  }
+  const value = raw.trim();
+  const byId = REPORT_TYPES.find((entry) => entry.id === value);
+  if (byId) {
+    return byId.id;
+  }
+  const bySlug = REPORT_TYPES.find((entry) => entry.slug === value.toLowerCase());
+  return bySlug?.id;
+}
+
+export function resolveTabId(raw: string | undefined): string | undefined {
+  if (raw === undefined || raw.trim() === "") {
+    return undefined;
+  }
+  const value = raw.trim();
+  const byId = BI_TABS.find((entry) => entry.id === value);
+  if (byId) {
+    return byId.id;
+  }
+  const bySlug = BI_TABS.find((entry) => entry.slug === value.toLowerCase());
+  return bySlug?.id;
+}
+
+export function reportTypeLabel(id: string, lang: ReportLang): string {
+  const entry = REPORT_TYPES.find((item) => item.id === id);
+  return entry ? entry[lang] : id;
+}
+
+export function tabLabel(id: string, lang: ReportLang): string {
+  const entry = BI_TABS.find((item) => item.id === id);
+  return entry ? entry[lang] : id;
+}
+
+export function parseLang(raw: string | undefined): ReportLang {
+  return raw?.trim().toLowerCase() === "fr" ? "fr" : "en";
+}
+
+function optionList(
+  options: readonly { id: string; en: string; fr: string }[],
+  selected: string,
+  lang: ReportLang,
+  emptyLabel?: string,
+): string {
+  const items = emptyLabel
+    ? [`<option value="">${escapeHtml(emptyLabel)}</option>`]
+    : [];
+  for (const option of options) {
+    const mark = option.id === selected ? " selected" : "";
+    items.push(`<option value="${escapeHtml(option.id)}"${mark}>${escapeHtml(option[lang])}</option>`);
+  }
+  return items.join("");
+}
+
+function toggleHref(query: Record<string, string>, lang: ReportLang): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (key === "lang" || value === "") {
+      continue;
+    }
+    params.set(key, value);
+  }
+  params.set("lang", lang);
+  return `?${params.toString()}`;
+}
+
+export function renderReportFormHtml(prefill: ReportFormPrefill): string {
+  const lang = prefill.lang;
+  const t = COPY[lang];
+  const reportTypeId = prefill.reportTypeId || DEFAULT_REPORT_TYPE_ID;
+  const htmlLang = lang === "fr" ? "fr" : "en";
+  const frHref = escapeHtml(prefill.langHrefs?.fr ?? toggleHref(prefill.query, "fr"));
+  const enHref = escapeHtml(prefill.langHrefs?.en ?? toggleHref(prefill.query, "en"));
+  const signature = prefill.signature;
+  const hiddenSignature = signature
+    ? `<input type="hidden" name="sig" value="${escapeHtml(signature.sig)}">
+    <input type="hidden" name="exp" value="${escapeHtml(signature.exp)}">
+    <input type="hidden" name="boundLang" value="${escapeHtml(signature.boundLang)}">
+    <input type="hidden" name="boundReportType" value="${escapeHtml(signature.boundReportType)}">
+    <input type="hidden" name="boundTab" value="${escapeHtml(signature.boundTab)}">`
+    : "";
+  const siteKey = typeof prefill.turnstileSiteKey === "string" ? prefill.turnstileSiteKey.trim() : "";
+  const turnstileScript = siteKey
+    ? `<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>`
+    : "";
+  const turnstileWidget = siteKey
+    ? `<div class="turnstile"><div class="cf-turnstile" data-sitekey="${escapeHtml(siteKey)}"></div></div>`
+    : "";
+  const i18nJson = JSON.stringify({
+    sending: t.sending,
+    send: t.send,
+    required: t.required,
+    tooBig: t.tooBig,
+    badType: t.badType,
+    failed: t.failed,
+    turnstile: t.turnstile,
+    rate: t.rate,
+    thanks: t.thanks,
+    another: t.another,
+    attachWarn: t.attachWarn,
+    lang,
+  }).replace(/</g, "\\u003c");
+
+  return `<!DOCTYPE html>
+<html lang="${htmlLang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(t.title)}</title>
+${turnstileScript}
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;width:100%;height:100%;background:#fff;color:#0f172a;font:13px/1.35 system-ui,-apple-system,sans-serif}
+.page{min-height:100vh;min-height:100dvh;width:100%;display:flex;flex-direction:column}
+header{height:52px;max-height:56px;width:100%;background:linear-gradient(90deg,#073B75,#002D62);color:#fff;display:flex;align-items:center;justify-content:space-between;padding:0 16px;flex:0 0 52px}
+header h1{margin:0;font-size:15px;font-weight:650}
+header p{margin:0;font-size:11px;opacity:.85}
+.lang a{color:#fff;text-decoration:none;border:1px solid rgba(255,255,255,.45);border-radius:3px;padding:1px 6px;font-size:11px;margin-left:4px}
+.lang a[aria-current="true"]{background:#fff;color:#073B75}
+.wrap{flex:1;min-height:0;width:100%;display:flex;flex-direction:column;padding:0;margin:0}
+.card{flex:1;min-height:0;width:100%;display:flex;flex-direction:column;background:#fff;border-radius:0;padding:12px 16px 10px;box-shadow:none}
+.grid{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:minmax(0,1fr) auto auto;gap:8px 20px}
+.col{min-width:0;min-height:0;display:flex;flex-direction:column}
+.col-main .grow{flex:1;min-height:0;display:flex;flex-direction:column}
+.field{margin:0 0 8px}
+label{display:block;font-weight:600;margin:0 0 3px;font-size:12px}
+input,select,textarea{width:100%;max-width:100%;border:1px solid #cbd5e1;border-radius:4px;padding:6px 8px;font:inherit;background:#fff}
+input[type=file]{padding:4px 6px;background:#f8fafc}
+textarea{flex:1;min-height:168px;max-height:none;resize:none}
+.hint{margin:2px 0 0;color:#64748b;font-size:11px}
+.turnstile{grid-column:1/-1;min-height:0;max-width:100%;overflow:hidden}
+.cf-turnstile{max-width:100%}
+.footer{grid-column:1/-1;display:flex;gap:10px;align-items:center;justify-content:space-between;border-top:1px solid #e2e8f0;padding-top:8px;margin-top:auto}
+.privacy{margin:0;color:#475569;font-size:11px;max-width:70%}
+button{background:#073B75;color:#fff;border:0;border-radius:4px;padding:7px 14px;font:inherit;font-weight:650;cursor:pointer}
+button[disabled]{opacity:.6;cursor:wait}
+.msg{margin:6px 0 0;font-size:12px;min-height:16px}
+.msg.err{color:#b91c1c}
+.msg.ok{color:#166534}
+.hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
+@media (min-width:768px){
+  html,body{overflow:hidden}
+}
+@media (min-width:768px) and (max-width:1023px){
+  .card{padding:10px 12px 8px}
+  .grid{gap:8px 12px}
+}
+@media (max-width:767px){
+  html,body{height:auto;overflow-x:hidden}
+  .page{min-height:0;height:auto}
+  .wrap,.card,.grid,.col,.col-main .grow{flex:none;min-height:0;height:auto}
+  .card{padding:10px 12px 4px}
+  .msg{margin:4px 0 0}
+  .grid{grid-template-columns:1fr;grid-template-rows:auto}
+  header{height:auto;max-height:none;min-height:52px;flex:0 0 auto;flex-wrap:wrap;gap:6px;padding:8px 12px}
+  input,select,textarea,button{font-size:16px;min-height:40px}
+  input[type=file]{padding:8px}
+  textarea{min-height:140px;flex:none}
+  .footer{flex-direction:column;align-items:stretch;margin-top:8px}
+  .privacy{max-width:none}
+  button{width:100%}
+  .lang{display:flex;gap:6px}
+  .lang a{display:inline-flex;align-items:center;justify-content:center;min-height:40px;min-width:40px;font-size:16px;margin-left:0}
+}
+</style>
+</head>
+<body>
+<div class="page">
+<header>
+  <div>
+    <h1>${escapeHtml(t.title)}</h1>
+    <p>${escapeHtml(t.subtitle)}</p>
+  </div>
+  <nav class="lang" aria-label="Language">
+    <a href="${frHref}"${lang === "fr" ? ' aria-current="true"' : ""}>${t.langFr}</a>
+    <a href="${enHref}"${lang === "en" ? ' aria-current="true"' : ""}>${t.langEn}</a>
+  </nav>
+</header>
+<main class="wrap">
+  <form class="card" id="report-form" action="" method="post" novalidate>
+    <div class="hp" aria-hidden="true">
+      <label for="company">Company</label>
+      <input id="company" name="company" type="text" tabindex="-1" autocomplete="off" aria-hidden="true">
+    </div>
+    ${hiddenSignature}
+    <div class="grid">
+      <div class="col">
+        <div class="field">
+          <label for="email">${escapeHtml(t.email)}*</label>
+          <input id="email" name="email" type="email" maxlength="254" required value="${escapeHtml(prefill.email)}">
+        </div>
+        <div class="field">
+          <label for="reportType">${escapeHtml(t.reportType)}</label>
+          <select id="reportType" name="reportType">${optionList(REPORT_TYPES, reportTypeId, lang)}</select>
+        </div>
+        <div class="field">
+          <label for="tab">${escapeHtml(t.tab)}</label>
+          <select id="tab" name="tab">${optionList(BI_TABS, prefill.tabId, lang, t.tabNone)}</select>
+        </div>
+        <div class="field">
+          <label for="attachment">${escapeHtml(t.attachment)}</label>
+          <input id="attachment" name="attachment" type="file" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,text/plain">
+          <p class="hint">${escapeHtml(t.attachmentHint)}</p>
+        </div>
+      </div>
+      <div class="col col-main">
+        <div class="field">
+          <label for="summary">${escapeHtml(t.summary)}*</label>
+          <input id="summary" name="summary" type="text" maxlength="200" required value="${escapeHtml(prefill.summary)}">
+        </div>
+        <div class="field grow">
+          <label for="description">${escapeHtml(t.description)}</label>
+          <textarea id="description" name="description" maxlength="4000">${escapeHtml(prefill.description)}</textarea>
+        </div>
+      </div>
+      ${turnstileWidget}
+      <div class="footer">
+        <p class="privacy">${escapeHtml(t.privacy)}</p>
+        <button type="submit" id="send">${escapeHtml(t.send)}</button>
+      </div>
+    </div>
+    <p class="msg" id="status" role="status" aria-live="polite"></p>
+  </form>
+</main>
+</div>
+<script>
+(function(){
+  var I18N=${i18nJson};
+  var MAX=2*1024*1024;
+  var ALLOWED={ "image/png":1,"image/jpeg":1,"image/webp":1,"image/gif":1,"application/pdf":1,"text/plain":1 };
+  var form=document.getElementById("report-form");
+  var statusEl=document.getElementById("status");
+  var send=document.getElementById("send");
+  function show(text, kind){
+    statusEl.textContent=text;
+    statusEl.className="msg "+(kind||"");
+  }
+  function validEmail(value){
+    return /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(value) && value.length<=254;
+  }
+  function readFile(file){
+    return new Promise(function(resolve, reject){
+      var reader=new FileReader();
+      reader.onload=function(){
+        var result=String(reader.result||"");
+        var comma=result.indexOf(",");
+        resolve(comma>=0?result.slice(comma+1):result);
+      };
+      reader.onerror=function(){ reject(new Error("read")); };
+      reader.readAsDataURL(file);
+    });
+  }
+  form.addEventListener("submit", function(event){
+    event.preventDefault();
+    var email=String(form.email.value||"").trim();
+    var summary=String(form.summary.value||"").trim();
+    var description=String(form.description.value||"");
+    if(!validEmail(email) || !summary){
+      show(I18N.required,"err");
+      return;
+    }
+    var file=form.attachment.files && form.attachment.files[0];
+    if(file){
+      if(file.size>MAX){ show(I18N.tooBig,"err"); return; }
+      if(!ALLOWED[file.type]){ show(I18N.badType,"err"); return; }
+    }
+    var turnstileEl=form.querySelector('[name="cf-turnstile-response"]');
+    var turnstileToken=turnstileEl ? String(turnstileEl.value||"") : "";
+    if(!turnstileToken){
+      show(I18N.turnstile,"err");
+      return;
+    }
+    send.disabled=true;
+    send.textContent=I18N.sending;
+    show("","");
+    var payload={
+      email:email,
+      summary:summary,
+      description:description,
+      reportType:form.reportType.value,
+      tab:form.tab.value,
+      lang:I18N.lang,
+      company:form.company.value,
+      sig:form.sig ? String(form.sig.value||"") : "",
+      exp:form.exp ? String(form.exp.value||"") : "",
+      boundLang:form.boundLang ? String(form.boundLang.value||"") : "",
+      boundReportType:form.boundReportType ? String(form.boundReportType.value||"") : "",
+      boundTab:form.boundTab ? String(form.boundTab.value||"") : "",
+      "cf-turnstile-response":turnstileToken
+    };
+    var ready=file?readFile(file).then(function(base64){
+      payload.attachment={ filename:file.name, contentType:file.type, base64:base64 };
+    }):Promise.resolve();
+    ready.then(function(){
+      return fetch(window.location.href,{
+        method:"POST",
+        headers:{ "Content-Type":"application/json", "Accept":"application/json" },
+        body:JSON.stringify(payload)
+      });
+    }).then(function(response){
+      return response.json().then(function(body){ return { response:response, body:body }; });
+    }).then(function(result){
+      if(result.response.status===429){
+        show(I18N.rate,"err");
+        return;
+      }
+      if(!result.response.ok || !result.body || result.body.ok===false){
+        show((result.body && result.body.error) || I18N.failed,"err");
+        return;
+      }
+      var key=result.body.issueKey;
+      var text=key ? (I18N.thanks+" "+key) : I18N.thanks;
+      if(result.body.attachmentWarning){ text+=" "+I18N.attachWarn; }
+      show(text,"ok");
+      form.querySelector(".grid").style.display="none";
+      var again=document.createElement("button");
+      again.type="button";
+      again.textContent=I18N.another;
+      again.addEventListener("click", function(){ window.location.reload(); });
+      statusEl.appendChild(document.createElement("br"));
+      statusEl.appendChild(again);
+    }).catch(function(){
+      show(I18N.failed,"err");
+    }).then(function(){
+      send.disabled=false;
+      send.textContent=I18N.send;
+    });
+  });
+})();
+</script>
+</body>
+</html>`;
+}
