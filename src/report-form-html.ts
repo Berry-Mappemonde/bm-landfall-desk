@@ -165,6 +165,146 @@ export function tabLabel(id: string, lang: ReportLang): string {
   return entry ? entry[lang] : id;
 }
 
+/**
+ * Default prefill translation for the in-form FR/EN toggle.
+ *
+ * The FR/EN links are full navigations that keep the original query string, so
+ * a default summary such as "Signalement Blue Intelligence" stayed in the
+ * language of the signed link. These functions are serialised into the page
+ * script with Function.prototype.toString, so they must stay self-contained:
+ * no imports, no outer variables, and no TypeScript-only runtime syntax.
+ *
+ * Defaults produced by the Blue Intelligence report button:
+ *   summary:     "<Blue Intelligence report|Signalement Blue Intelligence>[ — <tab label>]"
+ *   description: "Tab: <label>" / "Onglet: <label>" and "Page: <url>" lines
+ *                (plus "Name"/"ID"/"Coordinates" lines for a selected feature).
+ * A value is translated only when it matches a known default exactly; edited
+ * text is returned unchanged.
+ */
+export function reportPrefillDefaults(): {
+  summary: Record<"en" | "fr", string>;
+  tabs: Record<"en" | "fr", string>[];
+  lines: Record<"en" | "fr", string>[];
+} {
+  return {
+    summary: { en: "Blue Intelligence report", fr: "Signalement Blue Intelligence" },
+    // Tab labels: Blue Intelligence app prefill labels first, then Forge form labels.
+    tabs: [
+      { en: "Projects", fr: "Projets" },
+      { en: "Marinas", fr: "Marinas" },
+      { en: "Offices", fr: "Capitaineries" },
+      { en: "Ports of entry", fr: "Ports d\u2019entr\u00e9e" },
+      { en: "Ports of entry", fr: "Ports d'entr\u00e9e" },
+      { en: "MPA", fr: "AMP" },
+      { en: "Science", fr: "Science" },
+      { en: "Climatology", fr: "Climatologie" },
+      { en: "Other", fr: "Autre" },
+      { en: "Capitaineries", fr: "Capitaineries" },
+      { en: "Formalities", fr: "Formalit\u00e9s" },
+      { en: "AMP", fr: "AMP" },
+    ],
+    lines: [
+      { en: "Tab", fr: "Onglet" },
+      { en: "Name", fr: "Nom" },
+      { en: "ID", fr: "Identifiant" },
+      { en: "Coordinates", fr: "Coordonn\u00e9es" },
+      { en: "Page", fr: "Page" },
+    ],
+  };
+}
+
+export function translateDefaultReportSummary(value: string, targetLang: string): string {
+  var defaults = reportPrefillDefaults();
+  var target: "en" | "fr" = targetLang === "fr" ? "fr" : "en";
+  var langs: ("en" | "fr")[] = ["en", "fr"];
+  for (var i = 0; i < langs.length; i += 1) {
+    var from: "en" | "fr" = langs[i];
+    var prefix = defaults.summary[from];
+    if (value === prefix) {
+      return defaults.summary[target];
+    }
+    var head = prefix + " \u2014 ";
+    if (value.indexOf(head) === 0) {
+      var label = value.slice(head.length);
+      for (var j = 0; j < defaults.tabs.length; j += 1) {
+        if (defaults.tabs[j][from] === label) {
+          return defaults.summary[target] + " \u2014 " + defaults.tabs[j][target];
+        }
+      }
+    }
+  }
+  return value;
+}
+
+export function translateDefaultReportDescription(value: string, targetLang: string): string {
+  var defaults = reportPrefillDefaults();
+  var target: "en" | "fr" = targetLang === "fr" ? "fr" : "en";
+  if (value === "") {
+    return value;
+  }
+  var lines = value.split("\n");
+  var out: string[] = [];
+  for (var i = 0; i < lines.length; i += 1) {
+    var line = lines[i];
+    var translated: string | null = null;
+    for (var k = 0; k < defaults.lines.length && translated === null; k += 1) {
+      var entry = defaults.lines[k];
+      var prefixes: ("en" | "fr")[] = ["en", "fr"];
+      for (var p = 0; p < prefixes.length && translated === null; p += 1) {
+        var from: "en" | "fr" = prefixes[p];
+        var head = entry[from] + ": ";
+        if (line.indexOf(head) !== 0) {
+          continue;
+        }
+        var rest = line.slice(head.length);
+        if (entry.en !== "Tab") {
+          translated = entry[target] + ": " + rest;
+          continue;
+        }
+        for (var j = 0; j < defaults.tabs.length; j += 1) {
+          if (defaults.tabs[j][from] === rest) {
+            translated = entry[target] + ": " + defaults.tabs[j][target];
+            break;
+          }
+        }
+      }
+    }
+    if (translated === null) {
+      return value;
+    }
+    out.push(translated);
+  }
+  return out.join("\n");
+}
+
+export function reportToggleHrefWithPrefill(href: string, summary: string, description: string): string {
+  var hashIndex = href.indexOf("#");
+  var hash = hashIndex >= 0 ? href.slice(hashIndex) : "";
+  var base = hashIndex >= 0 ? href.slice(0, hashIndex) : href;
+  var qIndex = base.indexOf("?");
+  var path = qIndex >= 0 ? base.slice(0, qIndex) : base;
+  var query = qIndex >= 0 ? base.slice(qIndex + 1) : "";
+  var kept = query.split("&").filter(function (part) {
+    if (part === "") {
+      return false;
+    }
+    var key = part.split("=")[0];
+    try {
+      key = decodeURIComponent(key.replace(/\+/g, " "));
+    } catch (error) {
+      // keep the raw key
+    }
+    return key !== "summary" && key !== "description";
+  });
+  if (summary !== "") {
+    kept.push("summary=" + encodeURIComponent(summary));
+  }
+  if (description !== "") {
+    kept.push("description=" + encodeURIComponent(description));
+  }
+  return path + (kept.length ? "?" + kept.join("&") : "") + hash;
+}
+
 export function parseLang(raw: string | undefined): ReportLang {
   return raw?.trim().toLowerCase() === "fr" ? "fr" : "en";
 }
@@ -196,6 +336,15 @@ function toggleHref(query: Record<string, string>, lang: ReportLang): string {
   params.set("lang", lang);
   return `?${params.toString()}`;
 }
+
+const TOGGLE_PREFILL_HELPERS = [
+  reportPrefillDefaults,
+  translateDefaultReportSummary,
+  translateDefaultReportDescription,
+  reportToggleHrefWithPrefill,
+]
+  .map((fn) => fn.toString())
+  .join("\n");
 
 export function renderReportFormHtml(prefill: ReportFormPrefill): string {
   const lang = prefill.lang;
@@ -383,6 +532,39 @@ button[disabled]{opacity:.6;cursor:wait}
       reader.readAsDataURL(file);
     });
   }
+
+  // FR/EN toggle: carry the current Summary and Description to the other
+  // language link, translating untouched default prefills only. Only the
+  // summary and description query parameters are rewritten; lang, sig, exp,
+  // report type and tab (the HMAC-bound fields) are kept byte for byte.
+  var toggleLinks=document.querySelectorAll("nav.lang a");
+  function toggleTargetLang(href){
+    var m=/[?&]lang=(fr|en)(?:&|$)/.exec(href);
+    return m ? m[1] : "en";
+  }
+  function syncToggleLinks(){
+    var summary=String(form.summary.value||"");
+    var description=String(form.description.value||"");
+    for(var i=0;i<toggleLinks.length;i++){
+      var link=toggleLinks[i];
+      var href=link.getAttribute("href")||"";
+      var target=toggleTargetLang(href);
+      link.setAttribute("href", reportToggleHrefWithPrefill(
+        href,
+        translateDefaultReportSummary(summary, target),
+        translateDefaultReportDescription(description, target)
+      ));
+    }
+  }
+  if(toggleLinks.length){
+    form.summary.addEventListener("input", syncToggleLinks);
+    form.description.addEventListener("input", syncToggleLinks);
+    for(var t=0;t<toggleLinks.length;t++){
+      toggleLinks[t].addEventListener("click", syncToggleLinks);
+      toggleLinks[t].addEventListener("auxclick", syncToggleLinks);
+    }
+    syncToggleLinks();
+  }
   form.addEventListener("submit", function(event){
     event.preventDefault();
     var email=String(form.email.value||"").trim();
@@ -459,6 +641,7 @@ button[disabled]{opacity:.6;cursor:wait}
       send.textContent=I18N.send;
     });
   });
+${TOGGLE_PREFILL_HELPERS}
 })();
 </script>
 </body>
