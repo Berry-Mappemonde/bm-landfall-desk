@@ -277,6 +277,36 @@ export function translateDefaultReportDescription(value: string, targetLang: str
   return out.join("\n");
 }
 
+/**
+ * Caps a Summary or Description carried in a FR/EN toggle URL.
+ *
+ * The cap is measured on the URL-encoded length, because accented letters,
+ * newlines and emoji expand 3x to 12x once percent-encoded. Truncation walks
+ * Unicode code points (Array.from), so a surrogate pair is never split, and
+ * the value is encoded only after truncation, so percent-encoding is never
+ * cut. Unpaired surrogates, which encodeURIComponent rejects, are dropped.
+ * A maxCodePoints of 0 means no code point limit.
+ */
+export function capTogglePrefillText(value: string, maxCodePoints: number, maxEncoded: number): string {
+  var chars = Array.from(String(value || ""));
+  var safe: string[] = [];
+  for (var i = 0; i < chars.length; i += 1) {
+    try {
+      encodeURIComponent(chars[i]);
+      safe.push(chars[i]);
+    } catch (error) {
+      // drop unpaired surrogates
+    }
+  }
+  if (maxCodePoints > 0 && safe.length > maxCodePoints) {
+    safe = safe.slice(0, maxCodePoints);
+  }
+  while (safe.length > 0 && encodeURIComponent(safe.join("")).length > maxEncoded) {
+    safe.pop();
+  }
+  return safe.join("");
+}
+
 export function reportToggleHrefWithPrefill(href: string, summary: string, description: string): string {
   var hashIndex = href.indexOf("#");
   var hash = hashIndex >= 0 ? href.slice(hashIndex) : "";
@@ -296,13 +326,45 @@ export function reportToggleHrefWithPrefill(href: string, summary: string, descr
     }
     return key !== "summary" && key !== "description";
   });
-  if (summary !== "") {
-    kept.push("summary=" + encodeURIComponent(summary));
+  // Length caps, measured on the encoded values (see capTogglePrefillText):
+  // - summary: at most 200 code points (the input maxlength) and 1800 encoded
+  //   characters (200 three-byte characters encode to 9 x 200 = 1800, so a
+  //   summary that fits the input is never shortened);
+  // - description: at most 1800 encoded characters;
+  // - the whole relative toggle href: at most 3000 characters. With the live
+  //   webtrigger origin and path (104 characters) the absolute URL stays
+  //   around 3100 characters, well under common 4-8 KB request-line limits.
+  // Only the description is shortened further to meet the href budget, then
+  // the summary if the href is still too long. Other parameters are untouched.
+  var cappedSummary = capTogglePrefillText(summary, 200, 1800);
+  var cappedDescription = capTogglePrefillText(description, 0, 1800);
+  function buildToggleHref(nextSummary: string, nextDescription: string): string {
+    var parts = kept.slice();
+    if (nextSummary !== "") {
+      parts.push("summary=" + encodeURIComponent(nextSummary));
+    }
+    if (nextDescription !== "") {
+      parts.push("description=" + encodeURIComponent(nextDescription));
+    }
+    return path + (parts.length ? "?" + parts.join("&") : "") + hash;
   }
-  if (description !== "") {
-    kept.push("description=" + encodeURIComponent(description));
+  var hrefMax = 3000;
+  var next = buildToggleHref(cappedSummary, cappedDescription);
+  if (next.length > hrefMax && cappedDescription !== "") {
+    var descriptionChars = Array.from(cappedDescription);
+    while (descriptionChars.length > 0 && next.length > hrefMax) {
+      descriptionChars.pop();
+      next = buildToggleHref(cappedSummary, descriptionChars.join(""));
+    }
   }
-  return path + (kept.length ? "?" + kept.join("&") : "") + hash;
+  if (next.length > hrefMax && cappedSummary !== "") {
+    var summaryChars = Array.from(cappedSummary);
+    while (summaryChars.length > 0 && next.length > hrefMax) {
+      summaryChars.pop();
+      next = buildToggleHref(summaryChars.join(""), "");
+    }
+  }
+  return next;
 }
 
 export function parseLang(raw: string | undefined): ReportLang {
@@ -341,6 +403,7 @@ const TOGGLE_PREFILL_HELPERS = [
   reportPrefillDefaults,
   translateDefaultReportSummary,
   translateDefaultReportDescription,
+  capTogglePrefillText,
   reportToggleHrefWithPrefill,
 ]
   .map((fn) => fn.toString())

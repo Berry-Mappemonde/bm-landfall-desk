@@ -6,6 +6,7 @@ import {
 } from "../src/report-form-webtrigger";
 import {
   DEFAULT_REPORT_TYPE_ID,
+  capTogglePrefillText,
   renderReportFormHtml,
   reportToggleHrefWithPrefill,
   resolveReportTypeId,
@@ -257,5 +258,212 @@ describe("report form FR/EN toggle keeps default Summary and Description in the 
     });
     expect(html).toContain(`<input type="hidden" name="boundLang" value="fr">`);
     expect(html).toContain(`<input type="hidden" name="sig" value="${"c".repeat(64)}">`);
+  });
+});
+
+describe("report form FR/EN toggle caps the URL length of carried Summary and Description", () => {
+  const SIGNED =
+    "?customfield_10049=10024&customfield_10050=10026&lang=en&sig=" + "b".repeat(64) + "&exp=1798000000";
+  const LIVE_BASE = "https://ed7c1c2b-ce8a-4765-9361-771c44ff64ed.webtrigger.atlassian.app/public/Qup-WzcacOflIXmCcahA-3DPvJc";
+  const BOUND = ["lang", "sig", "exp", "customfield_10049", "customfield_10050"];
+
+  function rawParam(href: string, name: string): string | null {
+    const query = href.slice(href.indexOf("?") + 1);
+    for (const part of query.split("&")) {
+      const eq = part.indexOf("=");
+      if (eq > 0 && part.slice(0, eq) === name) {
+        return part.slice(eq + 1);
+      }
+    }
+    return null;
+  }
+
+  function expectWellFormed(text: string) {
+    // No unpaired surrogate, and the string survives a UTF-8 round trip.
+    for (const ch of Array.from(text)) {
+      const code = ch.codePointAt(0) ?? 0;
+      expect(code >= 0xd800 && code <= 0xdfff).toBe(false);
+    }
+    expect(Buffer.from(text, "utf8").toString("utf8")).toBe(text);
+  }
+
+  async function renderedToggleHrefs(lang: "fr" | "en") {
+    const response = await getForm({
+      lang,
+      customfield_10049: "10024",
+      customfield_10050: "10026",
+      summary: lang === "fr" ? "Signalement Blue Intelligence — Projets" : "Blue Intelligence report — Projects",
+      description: (lang === "fr" ? "Onglet: Projets" : "Tab: Projects") + "\nPage: " + PAGE,
+    });
+    expect(response.statusCode).toBe(200);
+    const hrefs = toggleHrefs(response.body);
+    return { fr: hrefs.fr.replace(/&amp;/g, "&"), en: hrefs.en.replace(/&amp;/g, "&") };
+  }
+
+  function carry(href: string, target: "fr" | "en", summary: string, description: string) {
+    return reportToggleHrefWithPrefill(
+      href,
+      translateDefaultReportSummary(summary, target),
+      translateDefaultReportDescription(description, target),
+    );
+  }
+
+  it("caps an oversized 4000-character ASCII description in both FR and EN toggle URLs", async () => {
+    const long = "a".repeat(4000);
+    const frPage = await renderedToggleHrefs("fr");
+    const enPage = await renderedToggleHrefs("en");
+    const cases: [string, "fr" | "en"][] = [
+      [frPage.en, "en"],
+      [enPage.fr, "fr"],
+    ];
+    for (const [href, target] of cases) {
+      const next = carry(href, target, "Le téléphone est faux", long);
+      const encoded = rawParam(next, "description") ?? "";
+      expect(encoded.length).toBe(1800);
+      expect(decodeURIComponent(encoded)).toBe("a".repeat(1800));
+      expect(next.length).toBeLessThanOrEqual(3000);
+      expect((LIVE_BASE + next).length).toBeLessThan(3500);
+      expect(queryOf(next).get("summary")).toBe("Le téléphone est faux");
+    }
+  });
+
+  it("caps an oversized accented and emoji description within the encoded budget, without broken surrogates", async () => {
+    const unit = "éàç€\n😀🌊";
+    const long = unit.repeat(Math.ceil(4000 / unit.length)).slice(0, 4000);
+    expect(long.length).toBe(4000);
+    expect(encodeURIComponent(long).length).toBeGreaterThan(8000);
+    const frPage = await renderedToggleHrefs("fr");
+    const enPage = await renderedToggleHrefs("en");
+    const cases: [string, "fr" | "en"][] = [
+      [frPage.en, "en"],
+      [enPage.fr, "fr"],
+    ];
+    for (const [href, target] of cases) {
+      const next = carry(href, target, "Résumé modifié", long);
+      const encoded = rawParam(next, "description") ?? "";
+      expect(encoded.length).toBeLessThanOrEqual(1800);
+      expect(encoded.length).toBeGreaterThan(1800 - 12);
+      expect(() => decodeURIComponent(encoded)).not.toThrow();
+      const decoded = decodeURIComponent(encoded);
+      expectWellFormed(decoded);
+      expect(Array.from(long).slice(0, Array.from(decoded).length).join("")).toBe(decoded);
+      expect(next.length).toBeLessThanOrEqual(3000);
+      expect((LIVE_BASE + next).length).toBeLessThan(3500);
+      expect(new URL(LIVE_BASE + next).searchParams.get("description")).toBe(decoded);
+    }
+  });
+
+  it("caps an emoji-only description on a code point boundary", () => {
+    const long = "😀".repeat(2000);
+    const next = reportToggleHrefWithPrefill(SIGNED, "Résumé", long);
+    const decoded = decodeURIComponent(rawParam(next, "description") ?? "");
+    expect(encodeURIComponent(decoded).length).toBeLessThanOrEqual(1800);
+    expect(decoded).toBe("😀".repeat(150));
+    expectWellFormed(decoded);
+  });
+
+  it("caps an oversized summary (> 200 characters) by code points and encoded length", () => {
+    const ascii = reportToggleHrefWithPrefill(SIGNED, "s".repeat(300), "Courte");
+    expect(queryOf(ascii).get("summary")).toBe("s".repeat(200));
+
+    const accented = reportToggleHrefWithPrefill(SIGNED, "é".repeat(300), "Courte");
+    expect(queryOf(accented).get("summary")).toBe("é".repeat(200));
+    expect((rawParam(accented, "summary") ?? "").length).toBe(1200);
+
+    const symbols = reportToggleHrefWithPrefill(SIGNED, "€".repeat(300), "Courte");
+    const encodedSymbols = rawParam(symbols, "summary") ?? "";
+    expect(encodedSymbols.length).toBeLessThanOrEqual(1800);
+    expect(decodeURIComponent(encodedSymbols)).toBe("€".repeat(200));
+
+    const emoji = reportToggleHrefWithPrefill(SIGNED, "😀".repeat(300), "Courte");
+    const decodedEmoji = decodeURIComponent(rawParam(emoji, "summary") ?? "");
+    expect(Array.from(decodedEmoji).length).toBeLessThanOrEqual(200);
+    expect((rawParam(emoji, "summary") ?? "").length).toBeLessThanOrEqual(1800);
+    expectWellFormed(decodedEmoji);
+
+    expect(capTogglePrefillText("abc", 200, 1800)).toBe("abc");
+    expect(capTogglePrefillText("a\uD83Db", 0, 1800)).toBe("ab");
+  });
+
+  it("keeps the relative href within 3000 characters even when both fields are oversized and the query is long", () => {
+    const longQuery = SIGNED + "&page=" + encodeURIComponent("https://app.blueintelligence.online/" + "p".repeat(1500));
+    const next = reportToggleHrefWithPrefill(longQuery, "€".repeat(200), "€\n".repeat(2000));
+    expect(next.length).toBeLessThanOrEqual(3000);
+    for (const key of BOUND) {
+      expect(rawParam(next, key)).toBe(rawParam(SIGNED, key));
+    }
+    expect(() => decodeURIComponent(rawParam(next, "description") ?? "")).not.toThrow();
+  });
+
+  it("leaves short default and custom texts completely intact", async () => {
+    const frPage = await renderedToggleHrefs("fr");
+    const defaults = carry(frPage.en, "en", "Signalement Blue Intelligence — Projets", "Onglet: Projets\nPage: " + PAGE);
+    expect(queryOf(defaults).get("summary")).toBe("Blue Intelligence report — Projects");
+    expect(queryOf(defaults).get("description")).toBe("Tab: Projects\nPage: " + PAGE);
+    const bare = carry(frPage.en, "en", "Signalement Blue Intelligence", "");
+    expect(queryOf(bare).get("summary")).toBe("Blue Intelligence report");
+
+    const customSummary = "Le téléphone de la marina est faux — à vérifier";
+    const customDescription = "Onglet: Projets\nPage: " + PAGE + "\nLe numéro affiché n'est plus attribué.\nMerci ! 😀";
+    const targets: ("en" | "fr")[] = ["en", "fr"];
+    for (const target of targets) {
+      const next = carry(frPage[target], target, customSummary, customDescription);
+      expect(queryOf(next).get("summary")).toBe(customSummary);
+      expect(queryOf(next).get("description")).toBe(customDescription);
+    }
+
+    // A 200-character accented summary and a description just under the encoded budget stay whole.
+    const fullSummary = "é".repeat(200);
+    const fitting = "ligne accentuée éàç\n".repeat(8);
+    expect(encodeURIComponent(fitting).length).toBeLessThanOrEqual(1800);
+    const kept = reportToggleHrefWithPrefill(SIGNED, fullSummary, fitting);
+    expect(queryOf(kept).get("summary")).toBe(fullSummary);
+    expect(queryOf(kept).get("description")).toBe(fitting);
+  });
+
+  it("keeps the HMAC-bound parameters byte for byte identical when summary and description are truncated", async () => {
+    const frPage = await renderedToggleHrefs("fr");
+    const before = frPage.en;
+    const next = carry(before, "en", "S".repeat(400), "Dé".repeat(2000));
+    for (const key of BOUND) {
+      expect(rawParam(next, key)).toBe(rawParam(before, key));
+    }
+    const stripPrefill = (href: string) =>
+      href
+        .slice(href.indexOf("?") + 1)
+        .split("&")
+        .filter((part) => !part.startsWith("summary=") && !part.startsWith("description="))
+        .join("&");
+    expect(stripPrefill(next)).toBe(stripPrefill(before));
+    expect((rawParam(next, "description") ?? "").length).toBeLessThanOrEqual(1800);
+    const params = queryOf(next);
+    expect(
+      verifyReportFormSignature({
+        secret: SECRET,
+        sig: params.get("sig") ?? "",
+        exp: params.get("exp") ?? "",
+        lang: "en",
+        reportType: "10024",
+        tab: "10026",
+      }).ok,
+    ).toBe(true);
+    const followed = await handleReportForm(
+      { method: "GET", queryParameters: Object.fromEntries(params.entries()) },
+      {
+        hmacSecret: () => SECRET,
+        turnstileSiteKey: () => "test-turnstile-site-key",
+        turnstileSecretKey: () => "test-turnstile-secret-key",
+      },
+    );
+    expect(followed.statusCode).toBe(200);
+    expect(followed.body).toContain('lang="en"');
+  });
+
+  it("serialises the cap helper into the inline page script without eval", async () => {
+    const response = await getForm({ lang: "fr" });
+    const script = pageScript(response.body);
+    expect(script).toContain("function capTogglePrefillText(");
+    expect(script).not.toMatch(/\beval\(|new Function\(/);
+    expect(() => new Function(script)).not.toThrow();
   });
 });
